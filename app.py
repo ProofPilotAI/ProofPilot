@@ -6985,7 +6985,7 @@ button:hover {
     textarea {
         box-sizing: border-box;
         width: 100%;
-        font-size: 16px;
+        font-size: 16px !important;
     }
 
     button {
