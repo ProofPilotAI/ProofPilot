@@ -5163,6 +5163,8 @@ def update_memory_tags(decision_id):
 def decision_memory():
     import re
 
+    session.setdefault("auth_csrf_token", secrets.token_hex(32))
+
     query = ""
     matches = []
     report = ""
