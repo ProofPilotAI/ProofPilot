@@ -7204,6 +7204,45 @@ section.content { padding:85px 7%; }
 }
 .feature:hover { transform:translateY(-6px); border-color:var(--teal); }
 .icon { font-size:30px; margin-bottom:18px; }
+
+.feature-visual {
+    height: 112px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 18px;
+    overflow: hidden;
+}
+.feature-visual svg {
+    width: 150px;
+    height: 108px;
+    overflow: visible;
+}
+.visual-line { stroke: #2DD4BF; stroke-width: 3; stroke-linecap: round; fill: none; }
+.visual-muted { stroke: #547087; stroke-width: 2; fill: none; }
+.visual-fill { fill: rgba(45,212,191,.14); stroke: #2DD4BF; stroke-width: 2; }
+.visual-dot { fill: #2DD4BF; }
+.analysis-pulse { animation: analysisPulse 2s ease-in-out infinite; transform-origin: center; }
+.analysis-flow { animation: analysisFlow 2.4s ease-in-out infinite; }
+.risk-pulse { animation: riskPulse 2s ease-in-out infinite; transform-origin: center; }
+.risk-dot { animation: riskBlink 1.5s ease-in-out infinite; }
+.insight-bar { animation: insightGrow 2s ease-in-out infinite alternate; transform-origin: bottom; }
+.insight-line { stroke-dasharray: 100; stroke-dashoffset: 100; animation: insightDraw 2.5s ease-in-out infinite; }
+.memory-card { animation: memoryFloat 3s ease-in-out infinite; }
+.memory-card:nth-child(2) { animation-delay: .4s; }
+.memory-card:nth-child(3) { animation-delay: .8s; }
+@keyframes analysisPulse { 50% { transform: scale(1.12); opacity: .65; } }
+@keyframes analysisFlow { 50% { opacity: .35; transform: translateX(5px); } }
+@keyframes riskPulse { 50% { transform: scale(1.06); opacity: .65; } }
+@keyframes riskBlink { 50% { opacity: .25; } }
+@keyframes insightGrow { to { transform: scaleY(1.18); } }
+@keyframes insightDraw { 0% { stroke-dashoffset: 100; } 70%,100% { stroke-dashoffset: 0; } }
+@keyframes memoryFloat { 50% { transform: translateY(-5px); } }
+@media (prefers-reduced-motion: reduce) {
+    .feature-visual *, .feature-visual *::before {
+        animation: none !important;
+    }
+}
 .feature h3 { font-size:18px; }
 .feature p { color:var(--muted); line-height:1.7; font-size:14px; }
 .workflow {
@@ -7397,22 +7436,62 @@ footer a { color:var(--teal); }
 
     <div class="features">
         <div class="feature">
-            <div class="icon"></div>
+            <div class="feature-visual">
+                <svg viewBox="0 0 150 108" role="img" aria-label="Animated decision analysis illustration">
+                    <rect x="18" y="17" width="114" height="74" rx="10" class="visual-muted"/>
+                    <path d="M32 37 H75 M32 53 H65 M32 69 H88" class="visual-muted"/>
+                    <circle cx="104" cy="37" r="9" class="visual-fill analysis-pulse"/>
+                    <path d="M99 37 L103 41 L110 32" class="visual-line"/>
+                    <circle cx="104" cy="69" r="5" class="visual-dot analysis-flow"/>
+                    <path d="M91 69 H99" class="visual-line analysis-flow"/>
+                </svg>
+            </div>
             <h3>AI Decision Analysis</h3>
             <p>Explore options, evaluate trade-offs and receive structured AI-powered analysis.</p>
         </div>
         <div class="feature">
-            <div class="icon"></div>
+            <div class="feature-visual">
+                <svg viewBox="0 0 150 108" role="img" aria-label="Animated risk assessment illustration">
+                    <circle cx="75" cy="53" r="42" class="visual-muted risk-pulse"/>
+                    <path d="M75 15 L108 28 V52 C108 73 94 87 75 96 C56 87 42 73 42 52 V28 Z" class="visual-fill"/>
+                    <path d="M75 34 V59" class="visual-line"/>
+                    <circle cx="75" cy="70" r="3.5" class="visual-dot risk-dot"/>
+                    <circle cx="116" cy="22" r="5" class="visual-dot risk-dot"/>
+                </svg>
+            </div>
             <h3>Risk Assessment</h3>
             <p>Identify potential risks, uncertainties and factors that could affect your outcome.</p>
         </div>
         <div class="feature">
-            <div class="icon"></div>
+            <div class="feature-visual">
+                <svg viewBox="0 0 150 108" role="img" aria-label="Animated decision insights illustration">
+                    <path d="M22 88 H130 M22 18 V88" class="visual-muted"/>
+                    <rect x="36" y="58" width="16" height="30" rx="3" class="visual-fill insight-bar"/>
+                    <rect x="67" y="42" width="16" height="46" rx="3" class="visual-fill insight-bar"/>
+                    <rect x="98" y="27" width="16" height="61" rx="3" class="visual-fill insight-bar"/>
+                    <path d="M34 48 L70 32 L100 20 L123 10" class="visual-line insight-line"/>
+                    <circle cx="123" cy="10" r="4" class="visual-dot"/>
+                </svg>
+            </div>
             <h3>Decision Insights</h3>
             <p>Understand decision quality, patterns and opportunities for improvement.</p>
         </div>
         <div class="feature">
-            <div class="icon"></div>
+            <div class="feature-visual">
+                <svg viewBox="0 0 150 108" role="img" aria-label="Animated decision memory illustration">
+                    <g class="memory-card">
+                        <rect x="28" y="20" width="88" height="62" rx="8" class="visual-muted"/>
+                    </g>
+                    <g class="memory-card">
+                        <rect x="35" y="15" width="88" height="62" rx="8" fill="#142235" stroke="#547087" stroke-width="2"/>
+                    </g>
+                    <g class="memory-card">
+                        <rect x="42" y="10" width="88" height="62" rx="8" class="visual-fill"/>
+                        <path d="M55 27 H108 M55 39 H98 M55 51 H88" class="visual-line"/>
+                    </g>
+                    <circle cx="117" cy="82" r="6" class="visual-dot analysis-pulse"/>
+                </svg>
+            </div>
             <h3>Decision Memory</h3>
             <p>Organise previous decisions and use relevant experience to inform future choices.</p>
         </div>
