@@ -7313,6 +7313,107 @@ footer a { color:var(--teal); }
     border-color: #2DD4BF;
     box-shadow: 0 15px 35px rgba(45,212,191,.10);
 }
+
+.differentiator-visual {
+    height: 115px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 20px;
+    overflow: hidden;
+}
+.differentiator-visual svg {
+    width: 155px;
+    height: 112px;
+    overflow: visible;
+}
+.diff-line {
+    fill: none;
+    stroke: #2DD4BF;
+    stroke-width: 2.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.diff-muted {
+    fill: none;
+    stroke: #547087;
+    stroke-width: 2;
+}
+.diff-fill {
+    fill: rgba(45,212,191,.13);
+    stroke: #2DD4BF;
+    stroke-width: 2;
+}
+.diff-dot { fill: #2DD4BF; }
+.quality-ring {
+    stroke-dasharray: 220;
+    stroke-dashoffset: 55;
+    animation: qualityRing 3s ease-in-out infinite;
+}
+.quality-number {
+    animation: qualityNumber 2s ease-in-out infinite;
+}
+.history-record {
+    animation: historyFloat 2.8s ease-in-out infinite;
+}
+.history-record:nth-child(2) { animation-delay: .35s; }
+.history-record:nth-child(3) { animation-delay: .7s; }
+.network-node {
+    animation: networkPulse 2s ease-in-out infinite;
+}
+.network-node:nth-child(2) { animation-delay: .3s; }
+.network-node:nth-child(3) { animation-delay: .6s; }
+.network-node:nth-child(4) { animation-delay: .9s; }
+.plan-step {
+    animation: planStep 2.4s ease-in-out infinite;
+}
+.plan-step:nth-child(2) { animation-delay: .4s; }
+.plan-step:nth-child(3) { animation-delay: .8s; }
+.plan-path {
+    stroke-dasharray: 100;
+    stroke-dashoffset: 100;
+    animation: planPath 3s linear infinite;
+}
+.calendar-check {
+    animation: calendarCheck 2s ease-in-out infinite;
+    transform-origin: center;
+}
+.calendar-progress {
+    animation: calendarProgress 3s ease-in-out infinite;
+}
+@keyframes qualityRing {
+    0%,100% { stroke-dashoffset: 55; }
+    50% { stroke-dashoffset: 15; }
+}
+@keyframes qualityNumber {
+    50% { opacity: .55; }
+}
+@keyframes historyFloat {
+    50% { transform: translateY(-5px); }
+}
+@keyframes networkPulse {
+    50% { opacity: .35; transform: scale(.85); }
+}
+@keyframes planStep {
+    50% { opacity: .4; }
+}
+@keyframes planPath {
+    0% { stroke-dashoffset: 100; }
+    100% { stroke-dashoffset: 0; }
+}
+@keyframes calendarCheck {
+    50% { transform: scale(1.15); }
+}
+@keyframes calendarProgress {
+    0%,100% { stroke-dashoffset: 45; }
+    50% { stroke-dashoffset: 5; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .differentiator-visual *,
+    .differentiator-visual *::before {
+        animation: none !important;
+    }
+}
 .differentiator-icon {
     width: 52px;
     height: 52px;
@@ -7512,35 +7613,100 @@ footer a { color:var(--teal); }
 
     <div class="differentiator-grid">
         <div class="differentiator-card">
-            <div class="differentiator-icon"></div>
+            <div class="differentiator-visual">
+                <svg viewBox="0 0 155 112" role="img" aria-label="Animated decision quality score gauge">
+                    <circle cx="77" cy="53" r="35" class="diff-muted" stroke-width="7"/>
+                    <circle cx="77" cy="53" r="35" class="diff-line quality-ring" stroke-width="7" transform="rotate(-90 77 53)"/>
+                    <text x="77" y="51" text-anchor="middle" fill="#F1F5F9" font-size="22" font-weight="bold" class="quality-number">84</text>
+                    <text x="77" y="68" text-anchor="middle" fill="#94A3B8" font-size="10">/ 100</text>
+                    <circle cx="119" cy="24" r="5" class="diff-dot"/>
+                </svg>
+            </div>
             <h3>Decision Quality Scoring</h3>
             <p>Go beyond opinions with a structured score out of 100, supported by risk levels, confidence ratings and clear reasoning.</p>
             <span class="differentiator-label">Measure decision quality</span>
         </div>
 
         <div class="differentiator-card">
-            <div class="differentiator-icon"></div>
+            <div class="differentiator-visual">
+                <svg viewBox="0 0 155 112" role="img" aria-label="Animated decision history records">
+                    <g class="history-record">
+                        <rect x="22" y="29" width="105" height="64" rx="7" class="diff-muted"/>
+                        <path d="M35 47 H105 M35 60 H91 M35 73 H78" class="diff-muted"/>
+                    </g>
+                    <g class="history-record">
+                        <rect x="29" y="22" width="105" height="64" rx="7" fill="#142235" stroke="#547087" stroke-width="2"/>
+                        <path d="M42 40 H112 M42 53 H98" class="diff-muted"/>
+                    </g>
+                    <g class="history-record">
+                        <rect x="36" y="15" width="105" height="64" rx="7" class="diff-fill"/>
+                        <path d="M49 34 H119 M49 47 H105 M49 60 H90" class="diff-line"/>
+                        <circle cx="126" cy="25" r="5" class="diff-dot"/>
+                    </g>
+                </svg>
+            </div>
             <h3>Intelligent Decision Memory</h3>
             <p>Find relevant past decisions, organise your decision history and use previous experience to inform new choices.</p>
             <span class="differentiator-label">Learn from experience</span>
         </div>
 
         <div class="differentiator-card">
-            <div class="differentiator-icon"></div>
+            <div class="differentiator-visual">
+                <svg viewBox="0 0 155 112" role="img" aria-label="Animated connected decision insights network">
+                    <path d="M77 52 L35 24 M77 52 L119 24 M77 52 L35 86 M77 52 L119 86" class="diff-muted"/>
+                    <path d="M35 24 L119 24 L119 86 L35 86 Z" class="diff-muted"/>
+                    <circle cx="77" cy="52" r="13" class="diff-fill network-node"/>
+                    <circle cx="35" cy="24" r="8" class="diff-fill network-node"/>
+                    <circle cx="119" cy="24" r="8" class="diff-fill network-node"/>
+                    <circle cx="35" cy="86" r="8" class="diff-fill network-node"/>
+                    <circle cx="119" cy="86" r="8" class="diff-fill network-node"/>
+                    <circle cx="77" cy="52" r="4" class="diff-dot"/>
+                </svg>
+            </div>
             <h3>AI-Powered Decision Insights</h3>
             <p>Discover patterns across your decisions and gain a clearer understanding of decision quality and potential risks.</p>
             <span class="differentiator-label">Discover useful patterns</span>
         </div>
 
         <div class="differentiator-card">
-            <div class="differentiator-icon"></div>
+            <div class="differentiator-visual">
+                <svg viewBox="0 0 155 112" role="img" aria-label="Animated actionable decision planning pathway">
+                    <path d="M29 55 H126" class="diff-muted"/>
+                    <path d="M29 55 H126" class="diff-line plan-path"/>
+                    <g class="plan-step">
+                        <circle cx="29" cy="55" r="13" class="diff-fill"/>
+                        <path d="M23 55 L28 60 L36 49" class="diff-line"/>
+                    </g>
+                    <g class="plan-step">
+                        <circle cx="77" cy="55" r="13" class="diff-fill"/>
+                        <path d="M71 55 L76 60 L84 49" class="diff-line"/>
+                    </g>
+                    <g class="plan-step">
+                        <circle cx="126" cy="55" r="13" class="diff-fill"/>
+                        <path d="M120 55 L125 60 L133 49" class="diff-line"/>
+                    </g>
+                    <text x="29" y="86" text-anchor="middle" fill="#94A3B8" font-size="9">Review</text>
+                    <text x="77" y="86" text-anchor="middle" fill="#94A3B8" font-size="9">Plan</text>
+                    <text x="126" y="86" text-anchor="middle" fill="#94A3B8" font-size="9">Act</text>
+                </svg>
+            </div>
             <h3>Actionable Decision Planning</h3>
             <p>Turn analysis into practical next steps, information to gather, risks to monitor and triggers for reconsideration.</p>
             <span class="differentiator-label">Move from insight to action</span>
         </div>
 
         <div class="differentiator-card">
-            <div class="differentiator-icon"></div>
+            <div class="differentiator-visual">
+                <svg viewBox="0 0 155 112" role="img" aria-label="Animated decision review calendar">
+                    <rect x="34" y="17" width="87" height="77" rx="8" class="diff-fill"/>
+                    <path d="M34 39 H121 M55 12 V25 M99 12 V25" class="diff-line"/>
+                    <path d="M49 52 H59 M69 52 H79 M89 52 H99 M49 68 H59 M69 68 H79" class="diff-muted"/>
+                    <circle cx="94" cy="68" r="11" class="diff-fill calendar-check"/>
+                    <path d="M89 68 L93 72 L100 63" class="diff-line calendar-check"/>
+                    <path d="M46 85 H108" class="diff-muted" stroke-width="4"/>
+                    <path d="M46 85 H108" class="diff-line calendar-progress" stroke-width="4" stroke-dasharray="45" stroke-dashoffset="5"/>
+                </svg>
+            </div>
             <h3>Decision Review & Follow-Up</h3>
             <p>Track tasks, record progress and schedule decision reviews so important choices do not simply get forgotten.</p>
             <span class="differentiator-label">Stay accountable</span>
