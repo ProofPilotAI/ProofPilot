@@ -866,10 +866,6 @@ def login():
                     background:#0B1220; color:#F1F5F9;
                     font-family:Arial; overflow:hidden;
                 }
-                .login-bg-video {
-                    position:fixed; inset:0; width:100%; height:100%;
-                    object-fit:cover; z-index:-2;
-                }
                 body::before {
                     content:""; position:fixed; inset:0;
                     background:rgba(5,12,25,0.76); z-index:-1;
@@ -959,9 +955,6 @@ def login():
 </style>
         </head>
         <body>
-            <video class="login-bg-video" autoplay muted loop playsinline aria-hidden="true">
-                <source src="{{ url_for('static', filename='videos/login-background.mp4') }}" type="video/mp4">
-            </video>
             <div class="box">
                 
                 <div class="brand">
