@@ -1,4 +1,4 @@
-﻿
+
 import os
 import sqlite3
 import hashlib
@@ -232,13 +232,36 @@ def classify_decision_category(decision, analysis=""):
 def init_db():
     with sqlite3.connect(DATABASE) as conn:
         conn.execute("""
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT NOT NULL UNIQUE,
+                email TEXT NOT NULL UNIQUE,
+                password_hash TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                profile_photo TEXT
+            )
+        """)
+
+        conn.execute("""
             CREATE TABLE IF NOT EXISTS decision_history (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 decision TEXT NOT NULL,
                 analysis TEXT NOT NULL,
-                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                user_id INTEGER REFERENCES users(id)
             )
         """)
+
+        columns = [
+            row[1]
+            for row in conn.execute("PRAGMA table_info(decision_history)")
+        ]
+
+        if "user_id" not in columns:
+            conn.execute(
+                "ALTER TABLE decision_history ADD COLUMN user_id INTEGER REFERENCES users(id)"
+            )
+
         conn.execute("""
             CREATE TABLE IF NOT EXISTS followup_tasks (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -250,6 +273,7 @@ def init_db():
                 FOREIGN KEY (decision_id) REFERENCES decision_history(id)
             )
         """)
+
         conn.execute("""
             CREATE TABLE IF NOT EXISTS decision_outcomes (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -265,6 +289,7 @@ def init_db():
                 FOREIGN KEY (user_id) REFERENCES users(id)
             )
         """)
+
         conn.execute("""
             CREATE TABLE IF NOT EXISTS passkey_credentials (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -277,8 +302,19 @@ def init_db():
                 FOREIGN KEY (user_id) REFERENCES users(id)
             )
         """)
-        conn.commit()
 
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS password_reset_tokens (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                token_hash TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                used_at TEXT,
+                FOREIGN KEY (user_id) REFERENCES users(id)
+            )
+        """)
+
+        conn.commit()
 
 def save_decision(decision, analysis, user_id):
     with sqlite3.connect(DATABASE) as conn:
@@ -303,7 +339,6 @@ def get_saved_report(report_id, user_id):
             "SELECT decision, analysis FROM decision_history WHERE id = ? AND user_id = ?",
             (report_id, user_id)
         ).fetchone()
-
 
 init_db()
 
