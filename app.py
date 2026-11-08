@@ -1,4 +1,4 @@
-
+﻿
 import os
 import sqlite3
 import hashlib
@@ -480,7 +480,7 @@ def register():
                     box-sizing:border-box; display:flex;
                     align-items:center; justify-content:center;
                     background:#0B1220; color:#F1F5F9;
-                    font-family:Arial; overflow:hidden;
+                    font-family:Arial; overflow-x:hidden; overflow-y:auto;
                 }
                 body::before {
                     content:""; position:fixed; inset:0;
@@ -542,10 +542,16 @@ def register():
                 }
 
                 .box { position:relative; z-index:1; width:100%; max-width:420px; margin:auto; background:rgba(20,34,53,0.92); border:1px solid #2DD4BF; padding:30px; border-radius:16px; box-shadow:0 20px 60px rgba(0,0,0,0.4); backdrop-filter:blur(10px); }
-                input, button { box-sizing:border-box; width:100%; padding:13px; margin:10px 0; border-radius:6px; }
+                input, button { box-sizing:border-box; width:100%; padding:13px; margin:10px 0; border-radius:6px; font-size:16px; }
                 button { background:#2563eb; color:white; border:0; cursor:pointer; }
                 a { color:#38bdf8; }
                 .error { color:#f87171; }
+                            @media (max-width: 600px) {
+                    body { padding:16px; align-items:flex-start; }
+                    .box { padding:22px; margin:16px auto; }
+                    .brand { margin-bottom:18px; }
+                    .brand-name { font-size:22px; }
+                }
             </style>
         </head>
         <body>
@@ -924,11 +930,33 @@ def login():
                 }
 
                 .box { position:relative; z-index:1; width:100%; max-width:420px; margin:auto; background:rgba(20,34,53,0.92); border:1px solid #2DD4BF; padding:30px; border-radius:16px; box-shadow:0 20px 60px rgba(0,0,0,0.4); backdrop-filter:blur(10px); }
-                input, button { box-sizing:border-box; width:100%; padding:13px; margin:10px 0; border-radius:6px; }
+                input, button { font-size:16px; box-sizing:border-box; width:100%; padding:13px; margin:10px 0; border-radius:6px; }
                 button { background:#2563eb; color:white; border:0; cursor:pointer; }
                 a { color:#38bdf8; }
                 .error { color:#f87171; }
-            </style>
+
+                @media (max-width: 600px) {
+                    body {
+                        min-height: 100vh;
+                        padding: 16px;
+                        align-items: flex-start;
+                        overflow-x: hidden;
+                        overflow-y: auto;
+                    }
+                    .box {
+                        width: 100%;
+                        max-width: 420px;
+                        box-sizing: border-box;
+                        padding: 22px;
+                        margin: auto;
+                    }
+                    .brand { margin-bottom: 18px; }
+                    .brand-mark { width: 54px; height: 54px; }
+                    .brand-name { font-size: 22px; }
+                    h1 { font-size: 26px; }
+                    input, button { font-size: 16px; }
+                }
+</style>
         </head>
         <body>
             <video class="login-bg-video" autoplay muted loop playsinline aria-hidden="true">
@@ -1180,10 +1208,11 @@ def forgot_password():
     <style>
     body{margin:0;min-height:100vh;padding:24px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;background:#0B1220;color:#F1F5F9;font-family:Arial}
     .box{width:100%;max-width:420px;background:#142235;border:1px solid #2DD4BF;padding:30px;border-radius:16px;box-sizing:border-box}
-    input,button{box-sizing:border-box;width:100%;padding:13px;margin:10px 0;border-radius:6px}
+    input,button{box-sizing:border-box;width:100%;padding:13px;margin:10px 0;border-radius:6px;font-size:16px}
     input{background:#0B1220;color:white;border:1px solid #475569}
     button{background:#2DD4BF;color:#0B1220;border:0;cursor:pointer;font-weight:bold}
     a{color:#2DD4BF}.message{color:#2DD4BF;line-height:1.6}
+    @media(max-width:600px){body{padding:16px;align-items:flex-start}.box{padding:22px;margin:16px auto}h1{font-size:25px}}
     </style></head><body><div class="box">
     <h1>Forgot Password?</h1>
     <p>Enter your registered email address. If an account exists, we'll send a reset link.</p>
@@ -1250,10 +1279,11 @@ def reset_password(token):
     <style>
     body{margin:0;min-height:100vh;padding:24px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;background:#0B1220;color:#F1F5F9;font-family:Arial}
     .box{width:100%;max-width:420px;background:#142235;border:1px solid #2DD4BF;padding:30px;border-radius:16px;box-sizing:border-box}
-    input,button{box-sizing:border-box;width:100%;padding:13px;margin:10px 0;border-radius:6px}
+    input,button{box-sizing:border-box;width:100%;padding:13px;margin:10px 0;border-radius:6px;font-size:16px}
     input{background:#0B1220;color:white;border:1px solid #475569}
     button{background:#2DD4BF;color:#0B1220;border:0;cursor:pointer;font-weight:bold}
     a{color:#2DD4BF}.error{color:#f87171}.success{color:#2DD4BF}
+    @media(max-width:600px){body{padding:16px;align-items:flex-start}.box{padding:22px;margin:16px auto}h1{font-size:25px}}
     </style></head><body><div class="box">
     {% if success %}
     <h1 class="success">Password Updated</h1>
@@ -1635,6 +1665,36 @@ def settings():
     }
 }
 
+@media (max-width: 600px) {
+    body {
+        padding: 16px;
+        overflow-x: hidden;
+    }
+    .settings-container {
+        width: 100%;
+        margin: 16px auto;
+    }
+    h1 {
+        font-size: 26px;
+    }
+    .settings-card {
+        padding: 18px;
+        margin-top: 16px;
+    }
+    .settings-card h2 {
+        font-size: 18px;
+    }
+    input {
+        font-size: 16px;
+    }
+    button {
+        width: 100%;
+        min-height: 44px;
+    }
+    .pp-brand {
+        margin-bottom: 12px;
+    }
+}
 </style>
     </head>
     <body>
@@ -1969,6 +2029,20 @@ def profile():
     }
 }
 
+@media (max-width: 600px) {
+    body { padding: 16px; }
+    .pp-brand { margin-bottom: 12px; }
+    .profile-container {
+        margin: 16px auto;
+        padding: 22px;
+        width: 100%;
+        box-sizing: border-box;
+    }
+    .profile-heading { gap: 12px; }
+    .username { font-size: 19px; overflow-wrap: anywhere; }
+    .avatar { flex-shrink: 0; }
+    .back-link { box-sizing: border-box; max-width: 100%; }
+}
 </style>
     </head>
     <body>
@@ -2239,18 +2313,14 @@ def compare():
                 }
 
                 @media (max-width: 600px) {
-                    body {
-                        padding: 25px 14px;
-                    }
-
-                    h1 {
-                        font-size: 26px;
-                    }
-
-                    .panel {
-                        padding: 20px;
-                    }
-                }
+    body { padding: 18px 14px; overflow-x: hidden; }
+    h1 { font-size: 25px; line-height: 1.25; }
+    .panel { padding: 18px; margin: 18px 0; }
+    select, button { font-size: 16px; min-height: 46px; }
+    .comparison { padding: 16px; font-size: 14px; }
+    .comparison ul, .comparison ol { padding-left: 20px; }
+    .pp-brand-name { font-size: 21px; }
+}
 
                 @media print {
                     body {
@@ -2668,12 +2738,12 @@ a:hover {
     }
 
     .card {
-        padding: 17px;
+        padding: 14px;
         min-height: 120px;
     }
 
-    .card h2 { font-size: 12px; }
-    .number { font-size: 27px; }
+    .card h2 { font-size: 14px; }
+    .number { font-size: 30px; }
     .analytics-grid { grid-template-columns: 1fr; }
     .chart-card { padding: 19px; }
 }
@@ -2692,6 +2762,30 @@ a:hover {
     .chart-card h2, .number, .bar-label,
     .bar-label strong {
         color: black !important;
+    }
+}
+
+@media (max-width: 420px) {
+    .grid {
+        grid-template-columns: 1fr;
+    }
+
+    .card {
+        min-height: auto;
+        padding: 16px;
+    }
+
+    .number {
+        font-size: 32px;
+    }
+
+    .chart-card {
+        padding: 16px;
+    }
+
+    .back {
+        margin-top: 28px;
+        padding: 18px 8px;
     }
 }
 </style>
@@ -3001,6 +3095,22 @@ def followup(decision_id):
     }
 }
 
+
+@media (max-width: 600px) {
+    body { padding: 16px; overflow-x: hidden; }
+    .container { width: 100%; }
+    .panel { padding: 18px; margin: 16px 0; }
+    h1 { font-size: 25px; line-height: 1.25; }
+    h2 { font-size: 19px; }
+    input, textarea, select, button {
+        font-size: 16px;
+        min-height: 46px;
+    }
+    textarea { min-height: 90px; }
+    .pp-brand { margin-bottom: 16px; }
+    .pp-brand-name { font-size: 21px; }
+}
+
 </style>
         </head>
         <body>
@@ -3251,6 +3361,22 @@ def decision_outcome(decision_id):
     .pp-brand-mark {
         animation: none;
     }
+}
+
+
+@media (max-width: 600px) {
+    body { padding: 16px; overflow-x: hidden; }
+    .container { width: 100%; }
+    .panel { padding: 18px; margin: 16px 0; }
+    h1 { font-size: 25px; line-height: 1.25; }
+    h2 { font-size: 19px; }
+    input, textarea, select, button {
+        font-size: 16px;
+        min-height: 46px;
+    }
+    textarea { min-height: 90px; }
+    .pp-brand { margin-bottom: 16px; }
+    .pp-brand-name { font-size: 21px; }
 }
 
 </style>
@@ -3567,6 +3693,25 @@ def decision_review(decision_id):
     .pp-brand-mark {
         animation: none;
     }
+}
+
+
+@media (max-width: 600px) {
+    body { padding: 16px; overflow-x: hidden; }
+    .container { width: 100%; }
+    .panel { padding: 18px; margin: 16px 0; }
+    .review-card { padding: 15px; margin: 12px 0; }
+    h1 { font-size: 25px; line-height: 1.25; }
+    h2 { font-size: 19px; }
+    input, textarea, select, button {
+        box-sizing: border-box;
+        width: 100%;
+        font-size: 16px;
+        min-height: 46px;
+    }
+    textarea { min-height: 90px; }
+    .pp-brand { margin-bottom: 16px; }
+    .pp-brand-name { font-size: 21px; }
 }
 
 </style>
@@ -6804,22 +6949,26 @@ button:hover {
 @media (max-width: 700px) {
     body {
         padding: 15px;
+        overflow-x: hidden;
     }
 
     .topbar {
         align-items: flex-start;
         flex-direction: column;
         padding: 17px;
+        gap: 12px;
     }
 
     .topbar-right {
         width: 100%;
         justify-content: space-between;
+        flex-wrap: wrap;
         gap: 10px;
     }
 
     .welcome-message {
         font-size: 12px;
+        overflow-wrap: anywhere;
     }
 
     .profile-username {
@@ -6828,8 +6977,42 @@ button:hover {
 
     body > form,
     .report {
+        box-sizing: border-box;
+        width: 100%;
+        max-width: 100%;
         padding: 20px;
     }
+
+    textarea {
+        box-sizing: border-box;
+        width: 100%;
+        font-size: 16px;
+    }
+
+    button {
+        min-height: 46px;
+        font-size: 16px;
+    }
+
+    .analysis {
+        font-size: 14px;
+        overflow-wrap: anywhere;
+    }
+
+    .analysis h2 { font-size: 19px; }
+    .analysis h3 { font-size: 17px; }
+
+    .analysis ul,
+    .analysis ol {
+        padding-left: 22px;
+    }
+}
+
+@media (max-width: 420px) {
+    body { padding: 10px; }
+    body > form, .report { padding: 15px; }
+    .topbar { padding: 14px; }
+    .score-summary { padding: 15px; }
 }
 
 @media print {
@@ -7770,34 +7953,3 @@ setInterval(() => {
 
 if __name__ == "__main__":
     app.run(debug=True)
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
