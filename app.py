@@ -1,6 +1,7 @@
 ﻿
 import os
-import sqlite3
+import db_compat
+sqlite3 = db_compat.sqlite3
 import hashlib
 import requests
 from datetime import datetime, timedelta, timezone
@@ -230,6 +231,9 @@ def classify_decision_category(decision, analysis=""):
 
 
 def init_db():
+    if os.environ.get("DATABASE_URL"):
+        return
+
     with sqlite3.connect(DATABASE) as conn:
         conn.execute("""
             CREATE TABLE IF NOT EXISTS users (
@@ -383,11 +387,11 @@ def register():
                         ).fetchone()[0]
 
                         cursor = conn.execute(
-                            "INSERT INTO users (username, email, password_hash) VALUES (?, ?, ?)",
+                            "INSERT INTO users (username, email, password_hash) VALUES (?, ?, ?) RETURNING id",
                             (username, email, generate_password_hash(password))
                         )
 
-                        user_id = cursor.lastrowid
+                        user_id = cursor.fetchone()[0]
 
                         if existing_users == 0:
                             conn.execute(
