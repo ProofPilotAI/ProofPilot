@@ -4296,7 +4296,7 @@ a:hover {
                         animation: networkFlow 4s linear infinite;
                     }
                     .patterns .visual-stage::after {
-                        content: "Ã¢â€ â€™       Ã¢â€ â€”       Ã¢â€ â€™";
+                        content: "";
                         position: absolute;
                         left: 8%;
                         top: 45%;
@@ -6306,10 +6306,10 @@ Explain briefly why the decision received its score.
 Also assign a RISK LEVEL: Low, Medium, or High.
 
 Use these general score interpretations:
-- 80ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œ100: Strong decision foundation.
-- 60ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œ79: Reasonable foundation, but improvements are needed.
-- 40ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œ59: Significant uncertainties or weaknesses.
-- 0ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œ39: Weak decision foundation; substantial reconsideration is needed.
+- 80-100: Strong decision foundation.
+- 60-79: Reasonable foundation, but improvements are needed.
+- 40-59: Significant uncertainties or weaknesses.
+- 0-39: Weak decision foundation; substantial reconsideration is needed.
 
 Do not confuse decision quality with the probability of success. A high score does not guarantee a successful outcome.
 For consistency, present the scoring information exactly in this format:
@@ -7299,7 +7299,7 @@ footer a { color:var(--teal); }
             and understand your next best steps.
         </p>
         <div class="hero-buttons">
-            <a href="/register" class="button">Start Your Journey Ã¢â€ â€™</a>
+            <a href="/register" class="button">Start Your Journey</a>
             <a href="/login" class="button-outline">Login to Your Account</a>
         </div>
     </div>
@@ -7308,7 +7308,7 @@ footer a { color:var(--teal); }
         <div class="preview">
             <div class="preview-title">
                 <strong>AI Decision Analysis</strong>
-                <span class="live">Ã¢â€”Â LIVE PREVIEW</span>
+                <span class="live">LIVE PREVIEW</span>
             </div>
             <div class="score-row">
                 <div>
@@ -7341,22 +7341,22 @@ footer a { color:var(--teal); }
 
     <div class="features">
         <div class="feature">
-            <div class="icon">Ã°Å¸Â§Â </div>
+            <div class="icon"></div>
             <h3>AI Decision Analysis</h3>
             <p>Explore options, evaluate trade-offs and receive structured AI-powered analysis.</p>
         </div>
         <div class="feature">
-            <div class="icon">Ã°Å¸â€ºÂ¡Ã¯Â¸Â</div>
+            <div class="icon"></div>
             <h3>Risk Assessment</h3>
             <p>Identify potential risks, uncertainties and factors that could affect your outcome.</p>
         </div>
         <div class="feature">
-            <div class="icon">Ã°Å¸â€œÅ </div>
+            <div class="icon"></div>
             <h3>Decision Insights</h3>
             <p>Understand decision quality, patterns and opportunities for improvement.</p>
         </div>
         <div class="feature">
-            <div class="icon">Ã°Å¸â€™Â¡</div>
+            <div class="icon"></div>
             <h3>Decision Memory</h3>
             <p>Organise previous decisions and use relevant experience to inform future choices.</p>
         </div>
@@ -7371,41 +7371,41 @@ footer a { color:var(--teal); }
         <p>
             ProofPilot AI goes beyond generating answers. It helps you evaluate
             choices, understand risks, learn from previous decisions, create
-            action plans and review outcomes Ã¢â‚¬â€ all in one intelligent platform.
+            action plans and review outcomes, all in one intelligent platform.
         </p>
     </div>
 
     <div class="differentiator-grid">
         <div class="differentiator-card">
-            <div class="differentiator-icon">Ã°Å¸Å½Â¯</div>
+            <div class="differentiator-icon"></div>
             <h3>Decision Quality Scoring</h3>
             <p>Go beyond opinions with a structured score out of 100, supported by risk levels, confidence ratings and clear reasoning.</p>
             <span class="differentiator-label">Measure decision quality</span>
         </div>
 
         <div class="differentiator-card">
-            <div class="differentiator-icon">Ã°Å¸Â§Â </div>
+            <div class="differentiator-icon"></div>
             <h3>Intelligent Decision Memory</h3>
             <p>Find relevant past decisions, organise your decision history and use previous experience to inform new choices.</p>
             <span class="differentiator-label">Learn from experience</span>
         </div>
 
         <div class="differentiator-card">
-            <div class="differentiator-icon">Ã°Å¸â€œÅ </div>
+            <div class="differentiator-icon"></div>
             <h3>AI-Powered Decision Insights</h3>
             <p>Discover patterns across your decisions and gain a clearer understanding of decision quality and potential risks.</p>
             <span class="differentiator-label">Discover useful patterns</span>
         </div>
 
         <div class="differentiator-card">
-            <div class="differentiator-icon">Ã°Å¸Å¡â‚¬</div>
+            <div class="differentiator-icon"></div>
             <h3>Actionable Decision Planning</h3>
             <p>Turn analysis into practical next steps, information to gather, risks to monitor and triggers for reconsideration.</p>
             <span class="differentiator-label">Move from insight to action</span>
         </div>
 
         <div class="differentiator-card">
-            <div class="differentiator-icon">Ã°Å¸â€œâ€¦</div>
+            <div class="differentiator-icon"></div>
             <h3>Decision Review & Follow-Up</h3>
             <p>Track tasks, record progress and schedule decision reviews so important choices do not simply get forgotten.</p>
             <span class="differentiator-label">Stay accountable</span>
@@ -7444,12 +7444,12 @@ footer a { color:var(--teal); }
     <div class="eyebrow">Your Next Decision Starts Here</div>
     <h2>Think clearly. Choose confidently.</h2>
     <p>Create your ProofPilot AI account and bring more structure to your decisions.</p>
-    <a href="/register" class="button">Create Your Free Account Ã¢â€ â€™</a>
+    <a href="/register" class="button">Create Your Free Account</a>
 </div>
 </main>
 
 <footer>
-    <div>Ã‚Â© 2026 ProofPilot AI. All rights reserved.</div>
+    <div>Copyright 2026 ProofPilot AI. All rights reserved.</div>
     <div><a href="/login">Login</a> &nbsp; | &nbsp; <a href="/register">Create Account</a></div>
 </footer>
 
