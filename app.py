@@ -397,6 +397,69 @@ def register():
 
                         conn.commit()
 
+
+                    # Send a branded welcome email through Brevo
+                    api_key = os.environ.get("BREVO_API_KEY")
+                    sender = os.environ.get("BREVO_SENDER_EMAIL")
+
+                    if api_key and sender:
+                        try:
+                            import html
+
+                            dashboard_link = url_for("home", _external=True)
+
+                            payload = {
+                                "sender": {"name": "ProofPilot AI", "email": sender},
+                                "to": [{"email": email, "name": username}],
+                                "subject": "Welcome to ProofPilot AI!",
+                                "htmlContent": f"""
+                                <div style="margin:0;padding:35px 12px;background:#0B1220;font-family:Arial,sans-serif;">
+                                  <div style="max-width:580px;margin:auto;background:#142235;border:1px solid #263B50;border-radius:14px;overflow:hidden;">
+                                    <div style="padding:30px 25px;text-align:center;background:#101D30;">
+                                      <div style="display:inline-block;width:52px;height:52px;line-height:52px;border:2px solid #2DD4BF;border-radius:50%;color:#2DD4BF;font-size:20px;font-weight:bold;">PP</div>
+                                      <div style="margin-top:12px;color:#F1F5F9;font-size:25px;font-weight:bold;">ProofPilot <span style="color:#2DD4BF;">AI</span></div>
+                                      <div style="margin-top:7px;color:#94A3B8;font-size:12px;letter-spacing:1px;">MAKE BETTER DECISIONS. BUILD BETTER OUTCOMES.</div>
+                                    </div>
+                                    <div style="padding:36px 30px;color:#F1F5F9;">
+                                      <div style="color:#2DD4BF;font-size:12px;font-weight:bold;letter-spacing:1.5px;">ACCOUNT CREATED SUCCESSFULLY</div>
+                                      <h1 style="color:#F1F5F9;font-size:27px;">Welcome to ProofPilot AI!</h1>
+                                      <p style="color:#CBD5E1;font-size:15px;line-height:1.8;">Hello {html.escape(username)},</p>
+                                      <p style="color:#CBD5E1;font-size:15px;line-height:1.8;">Your ProofPilot AI account has been successfully created. We're delighted to have you on board.</p>
+                                      <p style="color:#CBD5E1;font-size:15px;line-height:1.8;">Explore tools designed to help you analyse decisions, evaluate opportunities and build better outcomes.</p>
+                                      <div style="text-align:center;margin:30px 0;">
+                                        <a href="{dashboard_link}" style="display:inline-block;padding:16px 30px;background:#2DD4BF;color:#0B1220;text-decoration:none;font-size:15px;font-weight:bold;border-radius:8px;">Go to My Dashboard</a>
+                                      </div>
+                                      <p style="color:#94A3B8;font-size:12px;line-height:1.7;">Your journey towards better decisions starts here.</p>
+                                    </div>
+                                    <div style="padding:22px;text-align:center;background:#101D30;">
+                                      <p style="color:#F1F5F9;font-size:13px;font-weight:bold;">ProofPilot AI</p>
+                                      <p style="color:#94A3B8;font-size:11px;">Make Better Decisions. Build Better Outcomes.</p>
+                                      <p style="color:#64748B;font-size:10px;">Automated welcome message. Please do not reply.</p>
+                                    </div>
+                                  </div>
+                                </div>
+                                """
+                            }
+
+                            response = requests.post(
+                                "https://api.brevo.com/v3/smtp/email",
+                                headers={
+                                    "accept": "application/json",
+                                    "api-key": api_key,
+                                    "content-type": "application/json"
+                                },
+                                json=payload,
+                                timeout=15
+                            )
+
+                            if response.status_code not in (200, 201, 202):
+                                print("Welcome email delivery error:", response.status_code)
+
+                        except Exception as exc:
+                            print("Welcome email error:", str(exc))
+                    else:
+                        print("Brevo configuration is missing. Welcome email not sent.")
+
                     session.clear()
                     session["user_id"] = user_id
                     session["username"] = username
@@ -418,10 +481,6 @@ def register():
                     align-items:center; justify-content:center;
                     background:#0B1220; color:#F1F5F9;
                     font-family:Arial; overflow:hidden;
-                }
-                .register-bg-video {
-                    position:fixed; inset:0; width:100%; height:100%;
-                    object-fit:cover; z-index:-2;
                 }
                 body::before {
                     content:""; position:fixed; inset:0;
@@ -490,9 +549,6 @@ def register():
             </style>
         </head>
         <body>
-            <video class="register-bg-video" autoplay muted loop playsinline aria-hidden="true">
-                <source src="{{ url_for('static', filename='videos/login-background.mp4') }}" type="video/mp4">
-            </video>
             <div class="box">
                 
                 <div class="brand">
