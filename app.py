@@ -9186,6 +9186,121 @@ html[data-theme="light"] .score-summary h3 {
     color: #0f766e !important;
 }
 
+
+/* New Decision: compact mobile layout */
+@media (max-width: 650px) {
+    body {
+        padding-left: 12px !important;
+        padding-right: 12px !important;
+        padding-bottom: 18px !important;
+        overflow-x: hidden;
+    }
+
+    .pp-brand {
+        display: none !important;
+    }
+
+    .topbar {
+        margin: 0 0 14px !important;
+        padding: 12px 14px !important;
+        gap: 8px !important;
+    }
+
+    .topbar-right {
+        gap: 8px !important;
+    }
+
+    .decision-composer,
+    body > form,
+    .report {
+        width: 100% !important;
+        max-width: 100% !important;
+        margin-left: auto !important;
+        margin-right: auto !important;
+        padding: 14px !important;
+        border-radius: 15px !important;
+    }
+
+    .decision-composer textarea,
+    textarea {
+        width: 100% !important;
+        min-height: 105px !important;
+        padding: 13px !important;
+        font-size: 16px !important;
+        line-height: 1.5 !important;
+    }
+
+    .composer-toolbar {
+        display: flex !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+        flex-wrap: wrap !important;
+        gap: 10px !important;
+    }
+
+    .composer-tools {
+        display: flex !important;
+        flex-wrap: wrap !important;
+        gap: 8px !important;
+    }
+
+    .composer-icon-button {
+        width: 40px !important;
+        height: 40px !important;
+        min-width: 40px !important;
+        padding: 8px !important;
+    }
+
+    .composer-send-button {
+        min-height: 42px !important;
+        padding: 0 14px !important;
+        font-size: 14px !important;
+    }
+
+    .composer-previews {
+        display: flex !important;
+        flex-wrap: wrap !important;
+        gap: 7px !important;
+    }
+
+    .composer-preview {
+        max-width: 100% !important;
+        overflow-wrap: anywhere !important;
+    }
+
+    .analysis {
+        font-size: 14px !important;
+        line-height: 1.6 !important;
+    }
+
+    .analysis h2 {
+        font-size: 19px !important;
+    }
+
+    .analysis h3 {
+        font-size: 16px !important;
+    }
+
+    .score-summary {
+        padding: 14px !important;
+    }
+}
+
+@media (max-width: 380px) {
+    body {
+        padding-left: 10px !important;
+        padding-right: 10px !important;
+    }
+
+    .composer-toolbar {
+        align-items: stretch !important;
+    }
+
+    .composer-send-button {
+        flex: 1 1 100% !important;
+    }
+}
+
 </style>
         </head>
 
