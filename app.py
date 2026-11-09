@@ -13,6 +13,8 @@ from werkzeug.security import generate_password_hash, check_password_hash
 from flask import send_file, send_from_directory
 from io import BytesIO
 from PIL import Image, UnidentifiedImageError
+from pypdf import PdfReader
+from docx import Document
 from openai import OpenAI
 from markupsafe import Markup, escape
 from webauthn import (
@@ -51,7 +53,7 @@ else:
 
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
-app.config["MAX_CONTENT_LENGTH"] = 3 * 1024 * 1024
+app.config["MAX_CONTENT_LENGTH"] = 10 * 1024 * 1024
 
 
 def login_required(view):
@@ -62,6 +64,137 @@ def login_required(view):
         return view(*args, **kwargs)
     return wrapped_view
 
+
+
+def extract_uploaded_documents(uploaded_files):
+    """Extract text from supported documents without saving uploads to disk."""
+    extracted = []
+    total_files = 0
+    max_file_size = 5 * 1024 * 1024
+
+    for uploaded_file in uploaded_files:
+        if not uploaded_file or not uploaded_file.filename:
+            continue
+
+        total_files += 1
+        if total_files > 5:
+            raise ValueError("You can attach a maximum of 5 documents.")
+
+        filename = uploaded_file.filename
+        extension = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+
+        if extension not in {"pdf", "docx", "txt"}:
+            raise ValueError(
+                f"{filename}: Unsupported document type. Use PDF, DOCX or TXT."
+            )
+
+        data = uploaded_file.read(max_file_size + 1)
+
+        if len(data) > max_file_size:
+            raise ValueError(f"{filename}: The maximum file size is 5 MB.")
+
+        if not data:
+            raise ValueError(f"{filename}: The file is empty.")
+
+        try:
+            if extension == "pdf":
+                reader = PdfReader(BytesIO(data), strict=False)
+
+                if reader.is_encrypted:
+                    raise ValueError("Password-protected PDFs are not supported.")
+
+                if len(reader.pages) > 30:
+                    raise ValueError("PDF files are limited to 30 pages.")
+
+                text = "\n".join(
+                    page.extract_text() or "" for page in reader.pages
+                )
+
+            elif extension == "docx":
+                document = Document(BytesIO(data))
+                parts = [paragraph.text for paragraph in document.paragraphs]
+
+                for table in document.tables:
+                    for row in table.rows:
+                        parts.append(" | ".join(cell.text for cell in row.cells))
+
+                text = "\n".join(parts)
+
+            else:
+                try:
+                    text = data.decode("utf-8-sig")
+                except UnicodeDecodeError:
+                    raise ValueError("The TXT file must use UTF-8 encoding.")
+
+        except ValueError:
+            raise
+        except Exception:
+            raise ValueError(f"{filename}: The document could not be read.")
+
+        if text.strip():
+            extracted.append(f"DOCUMENT: {filename}\n{text.strip()}")
+
+    combined = "\n\n".join(extracted)
+    return combined[:30000]
+
+
+
+def extract_uploaded_images(uploaded_files):
+    """Validate and encode supported images for multimodal AI analysis."""
+    images = []
+    max_file_size = 5 * 1024 * 1024
+
+    for uploaded_file in uploaded_files:
+        if not uploaded_file or not uploaded_file.filename:
+            continue
+
+        if len(images) >= 5:
+            raise ValueError("You can attach a maximum of 5 images.")
+
+        filename = uploaded_file.filename
+        data = uploaded_file.read(max_file_size + 1)
+
+        if len(data) > max_file_size:
+            raise ValueError(f"{filename}: The maximum image size is 5 MB.")
+
+        if not data:
+            raise ValueError(f"{filename}: The image file is empty.")
+
+        try:
+            with Image.open(BytesIO(data)) as image_file:
+                image_file.verify()
+
+            with Image.open(BytesIO(data)) as image_file:
+                image_format = image_file.format
+                image_file.load()
+
+            mime_types = {
+                "JPEG": "image/jpeg",
+                "PNG": "image/png",
+                "WEBP": "image/webp",
+            }
+
+            if image_format not in mime_types:
+                raise ValueError(
+                    f"{filename}: Use a JPEG, PNG or WEBP image."
+                )
+
+            data_url = (
+                f"data:{mime_types[image_format]};base64,"
+                f"{base64.b64encode(data).decode('ascii')}"
+            )
+
+            images.append({
+                "name": filename,
+                "data_url": data_url,
+            })
+
+        except ValueError:
+            raise
+        except Exception:
+            raise ValueError(f"{filename}: The image could not be read.")
+
+    return images
 
 
 def format_ai_report(text):
@@ -1692,9 +1825,231 @@ def settings():
         margin-bottom: 12px;
     }
 }
+
+/* Shared ProofPilot navigation */
+body {
+    padding-left: 285px !important;
+}
+.pp-brand {
+    display: none !important;
+}
+.sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: 260px;
+    padding: 28px 18px;
+    background: #101c2d;
+    border-right: 1px solid #26394d;
+    z-index: 1000;
+    overflow-y: auto;
+}
+.sidebar-brand {
+    color: #f1f5f9;
+    font-size: 22px;
+    font-weight: 800;
+    margin: 0 0 30px 8px;
+}
+.sidebar-brand span { color: #2dd4bf; }
+.sidebar-label {
+    margin: 24px 10px 10px;
+    color: #718096;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+}
+.sidebar a {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 11px;
+    margin: 4px 0;
+    border-radius: 10px;
+    color: #a8b6c8;
+    text-decoration: none;
+    font-size: 13px;
+    font-weight: 600;
+    transition: background .18s ease, color .18s ease;
+}
+.sidebar a:hover,
+.sidebar a.active {
+    color: #5eead4;
+    background: rgba(45, 212, 191, .12);
+}
+.nav-badge {
+    width: 32px;
+    height: 32px;
+    flex: 0 0 32px;
+    display: grid;
+    place-items: center;
+    border-radius: 9px;
+    background: #1b2b40;
+    border: 1px solid #2b4057;
+    color: #a8c1d4;
+}
+.nav-badge svg {
+    width: 17px;
+    height: 17px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.sidebar a.active .nav-badge {
+    color: #5eead4;
+    background: rgba(45, 212, 191, .13);
+    border-color: rgba(45, 212, 191, .28);
+}
+.theme-toggle {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0 0 22px;
+    padding: 11px 12px;
+    border: 1px solid #2b4057;
+    border-radius: 10px;
+    background: #17263a;
+    color: #dbe7f2;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+}
+.theme-toggle svg {
+    width: 17px;
+    height: 17px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+}
+.sidebar-toggle {
+    display: none;
+    position: fixed;
+    top: 14px;
+    left: 14px;
+    z-index: 1102;
+    width: 44px;
+    height: 44px;
+    border: 1px solid #2b4057;
+    border-radius: 12px;
+    background: #101c2d;
+    color: #e2e8f0;
+    font-size: 22px;
+    cursor: pointer;
+}
+.sidebar-backdrop { display: none; }
+@media (max-width: 760px) {
+    body {
+        padding: 78px 14px 24px !important;
+    }
+    .sidebar {
+        width: 270px;
+        transform: translateX(-105%);
+        transition: transform .24s ease;
+        z-index: 1101;
+    }
+    .sidebar.open { transform: translateX(0); }
+    .sidebar-toggle { display: block; }
+    .sidebar-backdrop.show {
+        display: block;
+        position: fixed;
+        inset: 0;
+        z-index: 1100;
+        background: rgba(2, 6, 23, .65);
+    }
+}
+
+/* Shared ProofPilot light theme */
+html[data-theme="light"] body {
+    background: #f4f7fb !important;
+    color: #172033 !important;
+}
+html[data-theme="light"] .sidebar {
+    background: #ffffff !important;
+    border-right-color: #e2e8f0 !important;
+    box-shadow: 4px 0 22px rgba(15, 23, 42, .05);
+}
+html[data-theme="light"] .sidebar-brand,
+html[data-theme="light"] h1,
+html[data-theme="light"] .settings-card h2 {
+    color: #172033 !important;
+}
+html[data-theme="light"] .sidebar a { color: #475569 !important; }
+html[data-theme="light"] .sidebar a:hover,
+html[data-theme="light"] .sidebar a.active {
+    color: #0f766e !important;
+    background: #e6f7f4 !important;
+}
+html[data-theme="light"] .nav-badge {
+    background: #f1f5f9 !important;
+    border-color: #dbe3ec !important;
+    color: #475569 !important;
+}
+html[data-theme="light"] .theme-toggle {
+    background: #f1f5f9 !important;
+    color: #334155 !important;
+    border-color: #dbe3ec !important;
+}
+html[data-theme="light"] .sidebar-toggle {
+    background: #ffffff !important;
+    color: #172033 !important;
+    border-color: #dbe3ec !important;
+}
+html[data-theme="light"] .settings-card,
+html[data-theme="light"] .profile-container,
+html[data-theme="light"] .panel,
+html[data-theme="light"] .card,
+html[data-theme="light"] .memory-stat-card,
+html[data-theme="light"] .memory-stat-panel,
+html[data-theme="light"] .memory-timeline-panel,
+html[data-theme="light"] .sorting-panel,
+html[data-theme="light"] .live-insight-panel {
+    background: #ffffff !important;
+    color: #334155 !important;
+    border-color: #e2e8f0 !important;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, .05) !important;
+}
+html[data-theme="light"] label,
+html[data-theme="light"] p,
+html[data-theme="light"] .field-label,
+html[data-theme="light"] .field-value,
+html[data-theme="light"] .sorting-description {
+    color: #475569;
+}
+html[data-theme="light"] input,
+html[data-theme="light"] select,
+html[data-theme="light"] textarea {
+    background: #ffffff !important;
+    color: #172033 !important;
+    border-color: #cbd5e1 !important;
+}
+html[data-theme="light"] a { color: #0f766e; }
+
 </style>
     </head>
     <body>
+<button class="sidebar-toggle" id="sidebarToggle" type="button" aria-label="Open navigation">&#9776;</button>
+<div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+<nav class="sidebar" id="proofpilotSidebar" aria-label="Main navigation">
+<div class="sidebar-brand">ProofPilot <span>AI</span></div>
+<button class="theme-toggle" type="button" data-theme-toggle aria-label="Switch to light mode">
+<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/></svg>
+<span data-theme-label>Switch to light mode</span></button>
+<div class="sidebar-label">Workspace</div>
+<a href="/dashboard"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5M9 21v-7h6v7"/></svg></span><span>Dashboard</span></a>
+<a href="/app"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span><span>New Decision</span></a>
+<a href="/compare"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg></span><span>Decision History</span></a>
+<a href="/memory"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="6"/><path d="m9.5 12 1.7 1.7 3.5-3.5"/></svg></span><span>AI Decision Memory</span></a>
+<a href="/insights"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M22 19V3"/></svg></span><span>Insights</span></a>
+<div class="sidebar-label">Account</div>
+<a href="/profile"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span><span>Profile</span></a>
+<a href="/settings" class="active" aria-current="page"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.6a8 8 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.6-1.4-2.4 1.4-1.1a7 7 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.6a8 8 0 0 1 1.7-1l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.7 1l1.7-.6 1.4 2.4-1.4 1.1a7 7 0 0 1 0 2Z"/></svg></span><span>Settings</span></a>
+<a href="/logout"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3"/><path d="M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7"/></svg></span><span>Logout</span></a>
+</nav>
+
 
 <div class="pp-brand">
     <div class="pp-brand-mark">PP</div>
@@ -1884,7 +2239,54 @@ def settings():
             </script>
             <a class="back-link" href="/app">Back to Dashboard</a>
         </main>
-    </body>
+
+<script>
+(function () {
+    const sidebar = document.getElementById('proofpilotSidebar');
+    const toggle = document.getElementById('sidebarToggle');
+    const backdrop = document.getElementById('sidebarBackdrop');
+    const themeButtons = document.querySelectorAll('[data-theme-toggle]');
+
+    function applyTheme(theme) {
+        document.documentElement.dataset.theme = theme;
+        try { localStorage.setItem('proofpilot-theme', theme); } catch (e) {}
+        themeButtons.forEach(function (button) {
+            const label = theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode';
+            const text = button.querySelector('[data-theme-label]');
+            if (text) text.textContent = label;
+            button.setAttribute('aria-label', label);
+        });
+    }
+
+    let savedTheme = 'dark';
+    try { savedTheme = localStorage.getItem('proofpilot-theme') || 'dark'; } catch (e) {}
+    applyTheme(savedTheme);
+
+    themeButtons.forEach(function (button) {
+        button.addEventListener('click', function () {
+            applyTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
+        });
+    });
+
+    function closeMenu() {
+        if (sidebar) sidebar.classList.remove('open');
+        if (backdrop) backdrop.classList.remove('show');
+    }
+
+    if (toggle && sidebar && backdrop) {
+        toggle.addEventListener('click', function () {
+            sidebar.classList.toggle('open');
+            backdrop.classList.toggle('show');
+        });
+        backdrop.addEventListener('click', closeMenu);
+        sidebar.querySelectorAll('a').forEach(function (link) {
+            link.addEventListener('click', closeMenu);
+        });
+    }
+})();
+</script>
+
+</body>
     </html>
     """,
     user=user,
@@ -2040,9 +2442,231 @@ def profile():
     .avatar { flex-shrink: 0; }
     .back-link { box-sizing: border-box; max-width: 100%; }
 }
+
+/* Shared ProofPilot navigation */
+body {
+    padding-left: 285px !important;
+}
+.pp-brand {
+    display: none !important;
+}
+.sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: 260px;
+    padding: 28px 18px;
+    background: #101c2d;
+    border-right: 1px solid #26394d;
+    z-index: 1000;
+    overflow-y: auto;
+}
+.sidebar-brand {
+    color: #f1f5f9;
+    font-size: 22px;
+    font-weight: 800;
+    margin: 0 0 30px 8px;
+}
+.sidebar-brand span { color: #2dd4bf; }
+.sidebar-label {
+    margin: 24px 10px 10px;
+    color: #718096;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+}
+.sidebar a {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 11px;
+    margin: 4px 0;
+    border-radius: 10px;
+    color: #a8b6c8;
+    text-decoration: none;
+    font-size: 13px;
+    font-weight: 600;
+    transition: background .18s ease, color .18s ease;
+}
+.sidebar a:hover,
+.sidebar a.active {
+    color: #5eead4;
+    background: rgba(45, 212, 191, .12);
+}
+.nav-badge {
+    width: 32px;
+    height: 32px;
+    flex: 0 0 32px;
+    display: grid;
+    place-items: center;
+    border-radius: 9px;
+    background: #1b2b40;
+    border: 1px solid #2b4057;
+    color: #a8c1d4;
+}
+.nav-badge svg {
+    width: 17px;
+    height: 17px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.sidebar a.active .nav-badge {
+    color: #5eead4;
+    background: rgba(45, 212, 191, .13);
+    border-color: rgba(45, 212, 191, .28);
+}
+.theme-toggle {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0 0 22px;
+    padding: 11px 12px;
+    border: 1px solid #2b4057;
+    border-radius: 10px;
+    background: #17263a;
+    color: #dbe7f2;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+}
+.theme-toggle svg {
+    width: 17px;
+    height: 17px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+}
+.sidebar-toggle {
+    display: none;
+    position: fixed;
+    top: 14px;
+    left: 14px;
+    z-index: 1102;
+    width: 44px;
+    height: 44px;
+    border: 1px solid #2b4057;
+    border-radius: 12px;
+    background: #101c2d;
+    color: #e2e8f0;
+    font-size: 22px;
+    cursor: pointer;
+}
+.sidebar-backdrop { display: none; }
+@media (max-width: 760px) {
+    body {
+        padding: 78px 14px 24px !important;
+    }
+    .sidebar {
+        width: 270px;
+        transform: translateX(-105%);
+        transition: transform .24s ease;
+        z-index: 1101;
+    }
+    .sidebar.open { transform: translateX(0); }
+    .sidebar-toggle { display: block; }
+    .sidebar-backdrop.show {
+        display: block;
+        position: fixed;
+        inset: 0;
+        z-index: 1100;
+        background: rgba(2, 6, 23, .65);
+    }
+}
+
+/* Shared ProofPilot light theme */
+html[data-theme="light"] body {
+    background: #f4f7fb !important;
+    color: #172033 !important;
+}
+html[data-theme="light"] .sidebar {
+    background: #ffffff !important;
+    border-right-color: #e2e8f0 !important;
+    box-shadow: 4px 0 22px rgba(15, 23, 42, .05);
+}
+html[data-theme="light"] .sidebar-brand,
+html[data-theme="light"] h1,
+html[data-theme="light"] .settings-card h2 {
+    color: #172033 !important;
+}
+html[data-theme="light"] .sidebar a { color: #475569 !important; }
+html[data-theme="light"] .sidebar a:hover,
+html[data-theme="light"] .sidebar a.active {
+    color: #0f766e !important;
+    background: #e6f7f4 !important;
+}
+html[data-theme="light"] .nav-badge {
+    background: #f1f5f9 !important;
+    border-color: #dbe3ec !important;
+    color: #475569 !important;
+}
+html[data-theme="light"] .theme-toggle {
+    background: #f1f5f9 !important;
+    color: #334155 !important;
+    border-color: #dbe3ec !important;
+}
+html[data-theme="light"] .sidebar-toggle {
+    background: #ffffff !important;
+    color: #172033 !important;
+    border-color: #dbe3ec !important;
+}
+html[data-theme="light"] .settings-card,
+html[data-theme="light"] .profile-container,
+html[data-theme="light"] .panel,
+html[data-theme="light"] .card,
+html[data-theme="light"] .memory-stat-card,
+html[data-theme="light"] .memory-stat-panel,
+html[data-theme="light"] .memory-timeline-panel,
+html[data-theme="light"] .sorting-panel,
+html[data-theme="light"] .live-insight-panel {
+    background: #ffffff !important;
+    color: #334155 !important;
+    border-color: #e2e8f0 !important;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, .05) !important;
+}
+html[data-theme="light"] label,
+html[data-theme="light"] p,
+html[data-theme="light"] .field-label,
+html[data-theme="light"] .field-value,
+html[data-theme="light"] .sorting-description {
+    color: #475569;
+}
+html[data-theme="light"] input,
+html[data-theme="light"] select,
+html[data-theme="light"] textarea {
+    background: #ffffff !important;
+    color: #172033 !important;
+    border-color: #cbd5e1 !important;
+}
+html[data-theme="light"] a { color: #0f766e; }
+
 </style>
     </head>
     <body>
+<button class="sidebar-toggle" id="sidebarToggle" type="button" aria-label="Open navigation">&#9776;</button>
+<div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+<nav class="sidebar" id="proofpilotSidebar" aria-label="Main navigation">
+<div class="sidebar-brand">ProofPilot <span>AI</span></div>
+<button class="theme-toggle" type="button" data-theme-toggle aria-label="Switch to light mode">
+<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/></svg>
+<span data-theme-label>Switch to light mode</span></button>
+<div class="sidebar-label">Workspace</div>
+<a href="/dashboard"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5M9 21v-7h6v7"/></svg></span><span>Dashboard</span></a>
+<a href="/app"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span><span>New Decision</span></a>
+<a href="/compare"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg></span><span>Decision History</span></a>
+<a href="/memory"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="6"/><path d="m9.5 12 1.7 1.7 3.5-3.5"/></svg></span><span>AI Decision Memory</span></a>
+<a href="/insights"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M22 19V3"/></svg></span><span>Insights</span></a>
+<div class="sidebar-label">Account</div>
+<a href="/profile" class="active" aria-current="page"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span><span>Profile</span></a>
+<a href="/settings"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.6a8 8 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.6-1.4-2.4 1.4-1.1a7 7 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.6a8 8 0 0 1 1.7-1l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.7 1l1.7-.6 1.4 2.4-1.4 1.1a7 7 0 0 1 0 2Z"/></svg></span><span>Settings</span></a>
+<a href="/logout"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3"/><path d="M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7"/></svg></span><span>Logout</span></a>
+</nav>
+
 
 <div class="pp-brand">
     <div class="pp-brand-mark">PP</div>
@@ -2080,7 +2704,54 @@ def profile():
             </div>
             <a class="back-link" href="/app">Back to Dashboard</a>
         </main>
-    </body>
+
+<script>
+(function () {
+    const sidebar = document.getElementById('proofpilotSidebar');
+    const toggle = document.getElementById('sidebarToggle');
+    const backdrop = document.getElementById('sidebarBackdrop');
+    const themeButtons = document.querySelectorAll('[data-theme-toggle]');
+
+    function applyTheme(theme) {
+        document.documentElement.dataset.theme = theme;
+        try { localStorage.setItem('proofpilot-theme', theme); } catch (e) {}
+        themeButtons.forEach(function (button) {
+            const label = theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode';
+            const text = button.querySelector('[data-theme-label]');
+            if (text) text.textContent = label;
+            button.setAttribute('aria-label', label);
+        });
+    }
+
+    let savedTheme = 'dark';
+    try { savedTheme = localStorage.getItem('proofpilot-theme') || 'dark'; } catch (e) {}
+    applyTheme(savedTheme);
+
+    themeButtons.forEach(function (button) {
+        button.addEventListener('click', function () {
+            applyTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
+        });
+    });
+
+    function closeMenu() {
+        if (sidebar) sidebar.classList.remove('open');
+        if (backdrop) backdrop.classList.remove('show');
+    }
+
+    if (toggle && sidebar && backdrop) {
+        toggle.addEventListener('click', function () {
+            sidebar.classList.toggle('open');
+            backdrop.classList.toggle('show');
+        });
+        backdrop.addEventListener('click', closeMenu);
+        sidebar.querySelectorAll('a').forEach(function (link) {
+            link.addEventListener('click', closeMenu);
+        });
+    }
+})();
+</script>
+
+</body>
     </html>
     """, user=user)
 
@@ -2394,9 +3065,231 @@ def compare():
     }
 }
 
+
+/* Shared ProofPilot navigation */
+body {
+    padding-left: 285px !important;
+}
+.pp-brand {
+    display: none !important;
+}
+.sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: 260px;
+    padding: 28px 18px;
+    background: #101c2d;
+    border-right: 1px solid #26394d;
+    z-index: 1000;
+    overflow-y: auto;
+}
+.sidebar-brand {
+    color: #f1f5f9;
+    font-size: 22px;
+    font-weight: 800;
+    margin: 0 0 30px 8px;
+}
+.sidebar-brand span { color: #2dd4bf; }
+.sidebar-label {
+    margin: 24px 10px 10px;
+    color: #718096;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+}
+.sidebar a {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 11px;
+    margin: 4px 0;
+    border-radius: 10px;
+    color: #a8b6c8;
+    text-decoration: none;
+    font-size: 13px;
+    font-weight: 600;
+    transition: background .18s ease, color .18s ease;
+}
+.sidebar a:hover,
+.sidebar a.active {
+    color: #5eead4;
+    background: rgba(45, 212, 191, .12);
+}
+.nav-badge {
+    width: 32px;
+    height: 32px;
+    flex: 0 0 32px;
+    display: grid;
+    place-items: center;
+    border-radius: 9px;
+    background: #1b2b40;
+    border: 1px solid #2b4057;
+    color: #a8c1d4;
+}
+.nav-badge svg {
+    width: 17px;
+    height: 17px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.sidebar a.active .nav-badge {
+    color: #5eead4;
+    background: rgba(45, 212, 191, .13);
+    border-color: rgba(45, 212, 191, .28);
+}
+.theme-toggle {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0 0 22px;
+    padding: 11px 12px;
+    border: 1px solid #2b4057;
+    border-radius: 10px;
+    background: #17263a;
+    color: #dbe7f2;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+}
+.theme-toggle svg {
+    width: 17px;
+    height: 17px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+}
+.sidebar-toggle {
+    display: none;
+    position: fixed;
+    top: 14px;
+    left: 14px;
+    z-index: 1102;
+    width: 44px;
+    height: 44px;
+    border: 1px solid #2b4057;
+    border-radius: 12px;
+    background: #101c2d;
+    color: #e2e8f0;
+    font-size: 22px;
+    cursor: pointer;
+}
+.sidebar-backdrop { display: none; }
+@media (max-width: 760px) {
+    body {
+        padding: 78px 14px 24px !important;
+    }
+    .sidebar {
+        width: 270px;
+        transform: translateX(-105%);
+        transition: transform .24s ease;
+        z-index: 1101;
+    }
+    .sidebar.open { transform: translateX(0); }
+    .sidebar-toggle { display: block; }
+    .sidebar-backdrop.show {
+        display: block;
+        position: fixed;
+        inset: 0;
+        z-index: 1100;
+        background: rgba(2, 6, 23, .65);
+    }
+}
+
+/* Shared ProofPilot light theme */
+html[data-theme="light"] body {
+    background: #f4f7fb !important;
+    color: #172033 !important;
+}
+html[data-theme="light"] .sidebar {
+    background: #ffffff !important;
+    border-right-color: #e2e8f0 !important;
+    box-shadow: 4px 0 22px rgba(15, 23, 42, .05);
+}
+html[data-theme="light"] .sidebar-brand,
+html[data-theme="light"] h1,
+html[data-theme="light"] .settings-card h2 {
+    color: #172033 !important;
+}
+html[data-theme="light"] .sidebar a { color: #475569 !important; }
+html[data-theme="light"] .sidebar a:hover,
+html[data-theme="light"] .sidebar a.active {
+    color: #0f766e !important;
+    background: #e6f7f4 !important;
+}
+html[data-theme="light"] .nav-badge {
+    background: #f1f5f9 !important;
+    border-color: #dbe3ec !important;
+    color: #475569 !important;
+}
+html[data-theme="light"] .theme-toggle {
+    background: #f1f5f9 !important;
+    color: #334155 !important;
+    border-color: #dbe3ec !important;
+}
+html[data-theme="light"] .sidebar-toggle {
+    background: #ffffff !important;
+    color: #172033 !important;
+    border-color: #dbe3ec !important;
+}
+html[data-theme="light"] .settings-card,
+html[data-theme="light"] .profile-container,
+html[data-theme="light"] .panel,
+html[data-theme="light"] .card,
+html[data-theme="light"] .memory-stat-card,
+html[data-theme="light"] .memory-stat-panel,
+html[data-theme="light"] .memory-timeline-panel,
+html[data-theme="light"] .sorting-panel,
+html[data-theme="light"] .live-insight-panel {
+    background: #ffffff !important;
+    color: #334155 !important;
+    border-color: #e2e8f0 !important;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, .05) !important;
+}
+html[data-theme="light"] label,
+html[data-theme="light"] p,
+html[data-theme="light"] .field-label,
+html[data-theme="light"] .field-value,
+html[data-theme="light"] .sorting-description {
+    color: #475569;
+}
+html[data-theme="light"] input,
+html[data-theme="light"] select,
+html[data-theme="light"] textarea {
+    background: #ffffff !important;
+    color: #172033 !important;
+    border-color: #cbd5e1 !important;
+}
+html[data-theme="light"] a { color: #0f766e; }
+
 </style>
         </head>
         <body>
+<button class="sidebar-toggle" id="sidebarToggle" type="button" aria-label="Open navigation">&#9776;</button>
+<div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+<nav class="sidebar" id="proofpilotSidebar" aria-label="Main navigation">
+<div class="sidebar-brand">ProofPilot <span>AI</span></div>
+<button class="theme-toggle" type="button" data-theme-toggle aria-label="Switch to light mode">
+<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/></svg>
+<span data-theme-label>Switch to light mode</span></button>
+<div class="sidebar-label">Workspace</div>
+<a href="/dashboard"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5M9 21v-7h6v7"/></svg></span><span>Dashboard</span></a>
+<a href="/app"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span><span>New Decision</span></a>
+<a href="/compare" class="active" aria-current="page"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg></span><span>Decision History</span></a>
+<a href="/memory"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="6"/><path d="m9.5 12 1.7 1.7 3.5-3.5"/></svg></span><span>AI Decision Memory</span></a>
+<a href="/insights"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M22 19V3"/></svg></span><span>Insights</span></a>
+<div class="sidebar-label">Account</div>
+<a href="/profile"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span><span>Profile</span></a>
+<a href="/settings"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.6a8 8 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.6-1.4-2.4 1.4-1.1a7 7 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.6a8 8 0 0 1 1.7-1l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.7 1l1.7-.6 1.4 2.4-1.4 1.1a7 7 0 0 1 0 2Z"/></svg></span><span>Settings</span></a>
+<a href="/logout"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3"/><path d="M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7"/></svg></span><span>Logout</span></a>
+</nav>
+
 
 <div class="pp-brand">
     <div class="pp-brand-mark">PP</div>
@@ -2444,7 +3337,54 @@ def compare():
 
                 <p><a href="/app">Return to ProofPilot Dashboard</a></p>
             </div>
-        </body>
+
+<script>
+(function () {
+    const sidebar = document.getElementById('proofpilotSidebar');
+    const toggle = document.getElementById('sidebarToggle');
+    const backdrop = document.getElementById('sidebarBackdrop');
+    const themeButtons = document.querySelectorAll('[data-theme-toggle]');
+
+    function applyTheme(theme) {
+        document.documentElement.dataset.theme = theme;
+        try { localStorage.setItem('proofpilot-theme', theme); } catch (e) {}
+        themeButtons.forEach(function (button) {
+            const label = theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode';
+            const text = button.querySelector('[data-theme-label]');
+            if (text) text.textContent = label;
+            button.setAttribute('aria-label', label);
+        });
+    }
+
+    let savedTheme = 'dark';
+    try { savedTheme = localStorage.getItem('proofpilot-theme') || 'dark'; } catch (e) {}
+    applyTheme(savedTheme);
+
+    themeButtons.forEach(function (button) {
+        button.addEventListener('click', function () {
+            applyTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
+        });
+    });
+
+    function closeMenu() {
+        if (sidebar) sidebar.classList.remove('open');
+        if (backdrop) backdrop.classList.remove('show');
+    }
+
+    if (toggle && sidebar && backdrop) {
+        toggle.addEventListener('click', function () {
+            sidebar.classList.toggle('open');
+            backdrop.classList.toggle('show');
+        });
+        backdrop.addEventListener('click', closeMenu);
+        sidebar.querySelectorAll('a').forEach(function (link) {
+            link.addEventListener('click', closeMenu);
+        });
+    }
+})();
+</script>
+
+</body>
         </html>
     """, history=history, comparison=comparison, error=error)
 
@@ -2785,9 +3725,200 @@ a:hover {
         padding: 18px 8px;
     }
 }
+
+/* ProofPilot left navigation */
+body { padding-left: 285px; }
+.sidebar {
+    position: fixed; top: 0; left: 0; bottom: 0; width: 260px;
+    padding: 28px 18px; background: #101c2d;
+    border-right: 1px solid #26394d; z-index: 1000;
+    overflow-y: auto;
+}
+.sidebar-brand { color: #f1f5f9; font-size: 22px; font-weight: 800; margin: 0 0 32px 8px; }
+.sidebar-brand span { color: #2dd4bf; }
+
+.theme-toggle {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    width: 100%;
+    margin: -18px 0 24px;
+    padding: 11px 13px;
+    border: 1px solid #30445a;
+    border-radius: 11px;
+    background: #17283b;
+    color: #cbd5e1;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background .2s, border-color .2s;
+}
+.theme-toggle:hover {
+    background: rgba(45,212,191,.12);
+    border-color: #2dd4bf;
+}
+.theme-toggle svg {
+    width: 19px;
+    height: 19px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.sidebar-label { color: #718096; font-size: 11px; font-weight: 700; letter-spacing: 1.2px; margin: 24px 8px 10px; text-transform: uppercase; }
+.sidebar a { display: block; color: #cbd5e1; text-decoration: none; padding: 11px 12px; margin: 4px 0; border-radius: 9px; font-size: 14px; }
+.sidebar a:hover, .sidebar a.active { background: rgba(45,212,191,.13); color: #2dd4bf; }
+.container { margin-left: 0; max-width: 1250px; }
+.sidebar-toggle {
+    display: none; position: fixed; top: 14px; left: 14px; z-index: 1100;
+    padding: 10px 14px; border: 1px solid #385266; border-radius: 9px;
+    background: #101c2d; color: #2dd4bf; font-size: 20px; cursor: pointer;
+}
+.sidebar-backdrop { display: none; }
+@media (max-width: 760px) {
+    body { padding: 76px 14px 20px; }
+    .sidebar { transform: translateX(-100%); transition: transform .25s ease; width: 260px; }
+    .sidebar.open { transform: translateX(0); }
+    .sidebar-toggle { display: block; }
+    .sidebar-backdrop.open {
+        display: block; position: fixed; inset: 0; z-index: 900;
+        background: rgba(0,0,0,.55);
+    }
+    .container { margin: 0 auto; max-width: 100%; }
+}
+
+
+.sidebar a { display:flex; align-items:center; gap:12px; }
+.nav-badge {
+    width:32px; height:32px; flex:0 0 32px;
+    display:inline-flex; align-items:center; justify-content:center;
+    border:1px solid #34485d; border-radius:9px;
+    background:#17263a; color:#9fb0c3;
+    font-size:10px; font-weight:800; letter-spacing:.4px;
+}
+.sidebar a:hover .nav-badge,
+.sidebar a.active .nav-badge {
+    background:rgba(45,212,191,.16);
+    border-color:#2dd4bf; color:#2dd4bf;
+}
+
+
+.nav-badge svg {
+    width: 18px;
+    height: 18px;
+    display: block;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+
+.sidebar a.sidebar-section-link {
+    display: block;
+    margin: 24px 8px 10px;
+    padding: 0;
+    color: #718096;
+    background: transparent;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1.2px;
+    text-transform: uppercase;
+}
+.sidebar a.sidebar-section-link:hover {
+    color: #2dd4bf;
+    background: transparent;
+}
+
+
+/* ProofPilot dashboard light theme */
+html[data-theme="light"] body {
+    background: #f4f7fb !important;
+    color: #172033 !important;
+}
+
+html[data-theme="light"] .sidebar {
+    background: #ffffff !important;
+    border-right-color: #e2e8f0 !important;
+    box-shadow: 4px 0 22px rgba(15, 23, 42, .05);
+}
+
+html[data-theme="light"] .sidebar-brand,
+html[data-theme="light"] h1,
+html[data-theme="light"] .container > h2 {
+    color: #172033 !important;
+}
+
+html[data-theme="light"] .sidebar a {
+    color: #475569 !important;
+}
+
+html[data-theme="light"] .sidebar a:hover,
+html[data-theme="light"] .sidebar a.active {
+    color: #0f766e !important;
+    background: #e6f7f4 !important;
+}
+
+html[data-theme="light"] .theme-toggle {
+    background: #f1f5f9 !important;
+    color: #334155 !important;
+    border-color: #dbe3ec !important;
+}
+
+html[data-theme="light"] .container > p,
+html[data-theme="light"] .card h2,
+html[data-theme="light"] .bar-label {
+    color: #64748b !important;
+}
+
+html[data-theme="light"] .card,
+html[data-theme="light"] .chart-card {
+    background: #ffffff !important;
+    color: #172033 !important;
+    border-color: #e2e8f0 !important;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, .06) !important;
+}
+
+html[data-theme="light"] .number,
+html[data-theme="light"] .bar-label strong,
+html[data-theme="light"] .chart-card h2 {
+    color: #172033 !important;
+}
+
+html[data-theme="light"] .bar-track {
+    background: #e2e8f0 !important;
+}
+
 </style>
         </head>
         <body>
+
+        <button class="sidebar-toggle" id="sidebarToggle" aria-label="Open navigation" aria-expanded="false">?</button>
+        <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+        <nav class="sidebar" id="proofpilotSidebar" aria-label="Main navigation">
+            <div class="sidebar-brand">ProofPilot <span>AI</span></div>
+            <button type="button" class="theme-toggle" data-theme-toggle aria-label="Switch to light mode">
+                <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <circle cx="12" cy="12" r="4"/>
+                    <path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/>
+                </svg>
+                <span>Light mode</span>
+            </button>
+            <a href="/dashboard" class="sidebar-label sidebar-section-link">Main</a>
+            <a href="/dashboard" class="{{ 'active' if request.path == '/dashboard' else '' }}"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span> Dashboard</a>
+            <a href="/app" class="{{ 'active' if request.path == '/app' else '' }}"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span> New Decision</a>
+            <a href="/compare" class="{{ 'active' if request.path == '/compare' else '' }}"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span> Decision History</a>
+            <a href="/memory" class="{{ 'active' if request.path == '/memory' else '' }}"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M10.8 7.2 6.2 15.8M13.2 7.2l4.6 8.6M7.5 18h9"/></svg></span> AI Decision Memory</a>
+            <a href="/insights" class="{{ 'active' if request.path == '/insights' else '' }}"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span> Insights</a>
+            <div class="sidebar-label">Account</div>
+            <a href="/profile" class="{{ 'active' if request.path == '/profile' else '' }}"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c.8-4 3.5-6 8-6s7.2 2 8 6"/></svg></span> Profile</a>
+            <a href="/settings" class="{{ 'active' if request.path == '/settings' else '' }}"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-2 .9l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-2-.9l-1.7.7-1.4-2.4 1.4-1.1a8 8 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 2-.9l.3-1.8h2.8l.3 1.8a8 8 0 0 1 2 .9l1.7-.7 1.4 2.4-1.4 1.1a8 8 0 0 1 0 2Z"/></svg></span> Settings</a>
+            <a href="/logout"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3"/><path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6"/></svg></span> Log out</a>
+        </nav>
+
             <div class="container">
                 <div class="brand">
                     <div class="brand-mark">PP</div>
@@ -2918,6 +4049,59 @@ a:hover {
                     <a href="/app">Return to ProofPilot Dashboard</a>
                 </div>
             </div>
+
+        <script>
+        (function () {
+            const sidebar = document.getElementById('proofpilotSidebar');
+            const toggle = document.getElementById('sidebarToggle');
+            const backdrop = document.getElementById('sidebarBackdrop');
+
+            const themeButtons = document.querySelectorAll('[data-theme-toggle]');
+
+            function applyTheme(theme) {
+                document.documentElement.dataset.theme = theme;
+                localStorage.setItem('proofpilot-theme', theme);
+
+                themeButtons.forEach(function (button) {
+                    const label = button.querySelector('span');
+                    const lightMode = theme === 'light';
+
+                    if (label) {
+                        label.textContent = lightMode ? 'Dark mode' : 'Light mode';
+                    }
+
+                    button.setAttribute(
+                        'aria-label',
+                        lightMode ? 'Switch to dark mode' : 'Switch to light mode'
+                    );
+                });
+            }
+
+            const savedTheme = localStorage.getItem('proofpilot-theme') || 'dark';
+            applyTheme(savedTheme);
+
+            themeButtons.forEach(function (button) {
+                button.addEventListener('click', function () {
+                    const currentTheme = document.documentElement.dataset.theme || 'dark';
+                    applyTheme(currentTheme === 'dark' ? 'light' : 'dark');
+                });
+            });
+
+            function closeMenu() {
+                sidebar.classList.remove('open');
+                backdrop.classList.remove('open');
+                toggle.setAttribute('aria-expanded', 'false');
+            }
+            toggle.addEventListener('click', function () {
+                const opening = !sidebar.classList.contains('open');
+                sidebar.classList.toggle('open', opening);
+                backdrop.classList.toggle('open', opening);
+                toggle.setAttribute('aria-expanded', String(opening));
+            });
+            backdrop.addEventListener('click', closeMenu);
+        })();
+        </script>
+
         </body>
         </html>
     """,
@@ -4315,9 +5499,231 @@ a:hover {
     }
 }
 
+
+/* Shared ProofPilot navigation */
+body {
+    padding-left: 285px !important;
+}
+.pp-brand {
+    display: none !important;
+}
+.sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: 260px;
+    padding: 28px 18px;
+    background: #101c2d;
+    border-right: 1px solid #26394d;
+    z-index: 1000;
+    overflow-y: auto;
+}
+.sidebar-brand {
+    color: #f1f5f9;
+    font-size: 22px;
+    font-weight: 800;
+    margin: 0 0 30px 8px;
+}
+.sidebar-brand span { color: #2dd4bf; }
+.sidebar-label {
+    margin: 24px 10px 10px;
+    color: #718096;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+}
+.sidebar a {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 11px;
+    margin: 4px 0;
+    border-radius: 10px;
+    color: #a8b6c8;
+    text-decoration: none;
+    font-size: 13px;
+    font-weight: 600;
+    transition: background .18s ease, color .18s ease;
+}
+.sidebar a:hover,
+.sidebar a.active {
+    color: #5eead4;
+    background: rgba(45, 212, 191, .12);
+}
+.nav-badge {
+    width: 32px;
+    height: 32px;
+    flex: 0 0 32px;
+    display: grid;
+    place-items: center;
+    border-radius: 9px;
+    background: #1b2b40;
+    border: 1px solid #2b4057;
+    color: #a8c1d4;
+}
+.nav-badge svg {
+    width: 17px;
+    height: 17px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.sidebar a.active .nav-badge {
+    color: #5eead4;
+    background: rgba(45, 212, 191, .13);
+    border-color: rgba(45, 212, 191, .28);
+}
+.theme-toggle {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0 0 22px;
+    padding: 11px 12px;
+    border: 1px solid #2b4057;
+    border-radius: 10px;
+    background: #17263a;
+    color: #dbe7f2;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+}
+.theme-toggle svg {
+    width: 17px;
+    height: 17px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+}
+.sidebar-toggle {
+    display: none;
+    position: fixed;
+    top: 14px;
+    left: 14px;
+    z-index: 1102;
+    width: 44px;
+    height: 44px;
+    border: 1px solid #2b4057;
+    border-radius: 12px;
+    background: #101c2d;
+    color: #e2e8f0;
+    font-size: 22px;
+    cursor: pointer;
+}
+.sidebar-backdrop { display: none; }
+@media (max-width: 760px) {
+    body {
+        padding: 78px 14px 24px !important;
+    }
+    .sidebar {
+        width: 270px;
+        transform: translateX(-105%);
+        transition: transform .24s ease;
+        z-index: 1101;
+    }
+    .sidebar.open { transform: translateX(0); }
+    .sidebar-toggle { display: block; }
+    .sidebar-backdrop.show {
+        display: block;
+        position: fixed;
+        inset: 0;
+        z-index: 1100;
+        background: rgba(2, 6, 23, .65);
+    }
+}
+
+/* Shared ProofPilot light theme */
+html[data-theme="light"] body {
+    background: #f4f7fb !important;
+    color: #172033 !important;
+}
+html[data-theme="light"] .sidebar {
+    background: #ffffff !important;
+    border-right-color: #e2e8f0 !important;
+    box-shadow: 4px 0 22px rgba(15, 23, 42, .05);
+}
+html[data-theme="light"] .sidebar-brand,
+html[data-theme="light"] h1,
+html[data-theme="light"] .settings-card h2 {
+    color: #172033 !important;
+}
+html[data-theme="light"] .sidebar a { color: #475569 !important; }
+html[data-theme="light"] .sidebar a:hover,
+html[data-theme="light"] .sidebar a.active {
+    color: #0f766e !important;
+    background: #e6f7f4 !important;
+}
+html[data-theme="light"] .nav-badge {
+    background: #f1f5f9 !important;
+    border-color: #dbe3ec !important;
+    color: #475569 !important;
+}
+html[data-theme="light"] .theme-toggle {
+    background: #f1f5f9 !important;
+    color: #334155 !important;
+    border-color: #dbe3ec !important;
+}
+html[data-theme="light"] .sidebar-toggle {
+    background: #ffffff !important;
+    color: #172033 !important;
+    border-color: #dbe3ec !important;
+}
+html[data-theme="light"] .settings-card,
+html[data-theme="light"] .profile-container,
+html[data-theme="light"] .panel,
+html[data-theme="light"] .card,
+html[data-theme="light"] .memory-stat-card,
+html[data-theme="light"] .memory-stat-panel,
+html[data-theme="light"] .memory-timeline-panel,
+html[data-theme="light"] .sorting-panel,
+html[data-theme="light"] .live-insight-panel {
+    background: #ffffff !important;
+    color: #334155 !important;
+    border-color: #e2e8f0 !important;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, .05) !important;
+}
+html[data-theme="light"] label,
+html[data-theme="light"] p,
+html[data-theme="light"] .field-label,
+html[data-theme="light"] .field-value,
+html[data-theme="light"] .sorting-description {
+    color: #475569;
+}
+html[data-theme="light"] input,
+html[data-theme="light"] select,
+html[data-theme="light"] textarea {
+    background: #ffffff !important;
+    color: #172033 !important;
+    border-color: #cbd5e1 !important;
+}
+html[data-theme="light"] a { color: #0f766e; }
+
 </style>
         </head>
         <body>
+<button class="sidebar-toggle" id="sidebarToggle" type="button" aria-label="Open navigation">&#9776;</button>
+<div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+<nav class="sidebar" id="proofpilotSidebar" aria-label="Main navigation">
+<div class="sidebar-brand">ProofPilot <span>AI</span></div>
+<button class="theme-toggle" type="button" data-theme-toggle aria-label="Switch to light mode">
+<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/></svg>
+<span data-theme-label>Switch to light mode</span></button>
+<div class="sidebar-label">Workspace</div>
+<a href="/dashboard"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5M9 21v-7h6v7"/></svg></span><span>Dashboard</span></a>
+<a href="/app"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span><span>New Decision</span></a>
+<a href="/compare"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg></span><span>Decision History</span></a>
+<a href="/memory"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="6"/><path d="m9.5 12 1.7 1.7 3.5-3.5"/></svg></span><span>AI Decision Memory</span></a>
+<a href="/insights" class="active" aria-current="page"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M22 19V3"/></svg></span><span>Insights</span></a>
+<div class="sidebar-label">Account</div>
+<a href="/profile"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span><span>Profile</span></a>
+<a href="/settings"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.6a8 8 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.6-1.4-2.4 1.4-1.1a7 7 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.6a8 8 0 0 1 1.7-1l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.7 1l1.7-.6 1.4 2.4-1.4 1.1a7 7 0 0 1 0 2Z"/></svg></span><span>Settings</span></a>
+<a href="/logout"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3"/><path d="M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7"/></svg></span><span>Logout</span></a>
+</nav>
+
 
 <div class="pp-brand">
     <div class="pp-brand-mark">PP</div>
@@ -4758,7 +6164,54 @@ a:hover {
                     <a href="/dashboard">Decision Dashboard</a>
                 </p>
             </div>
-        </body>
+
+<script>
+(function () {
+    const sidebar = document.getElementById('proofpilotSidebar');
+    const toggle = document.getElementById('sidebarToggle');
+    const backdrop = document.getElementById('sidebarBackdrop');
+    const themeButtons = document.querySelectorAll('[data-theme-toggle]');
+
+    function applyTheme(theme) {
+        document.documentElement.dataset.theme = theme;
+        try { localStorage.setItem('proofpilot-theme', theme); } catch (e) {}
+        themeButtons.forEach(function (button) {
+            const label = theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode';
+            const text = button.querySelector('[data-theme-label]');
+            if (text) text.textContent = label;
+            button.setAttribute('aria-label', label);
+        });
+    }
+
+    let savedTheme = 'dark';
+    try { savedTheme = localStorage.getItem('proofpilot-theme') || 'dark'; } catch (e) {}
+    applyTheme(savedTheme);
+
+    themeButtons.forEach(function (button) {
+        button.addEventListener('click', function () {
+            applyTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
+        });
+    });
+
+    function closeMenu() {
+        if (sidebar) sidebar.classList.remove('open');
+        if (backdrop) backdrop.classList.remove('show');
+    }
+
+    if (toggle && sidebar && backdrop) {
+        toggle.addEventListener('click', function () {
+            sidebar.classList.toggle('open');
+            backdrop.classList.toggle('show');
+        });
+        backdrop.addEventListener('click', closeMenu);
+        sidebar.querySelectorAll('a').forEach(function (link) {
+            link.addEventListener('click', closeMenu);
+        });
+    }
+})();
+</script>
+
+</body>
         </html>
     ''', report=report, error=error,
         live_patterns=live_patterns,
@@ -6167,9 +7620,231 @@ a:hover {
     }
 }
 
+
+/* Shared ProofPilot navigation */
+body {
+    padding-left: 285px !important;
+}
+.pp-brand {
+    display: none !important;
+}
+.sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: 260px;
+    padding: 28px 18px;
+    background: #101c2d;
+    border-right: 1px solid #26394d;
+    z-index: 1000;
+    overflow-y: auto;
+}
+.sidebar-brand {
+    color: #f1f5f9;
+    font-size: 22px;
+    font-weight: 800;
+    margin: 0 0 30px 8px;
+}
+.sidebar-brand span { color: #2dd4bf; }
+.sidebar-label {
+    margin: 24px 10px 10px;
+    color: #718096;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+}
+.sidebar a {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 11px;
+    margin: 4px 0;
+    border-radius: 10px;
+    color: #a8b6c8;
+    text-decoration: none;
+    font-size: 13px;
+    font-weight: 600;
+    transition: background .18s ease, color .18s ease;
+}
+.sidebar a:hover,
+.sidebar a.active {
+    color: #5eead4;
+    background: rgba(45, 212, 191, .12);
+}
+.nav-badge {
+    width: 32px;
+    height: 32px;
+    flex: 0 0 32px;
+    display: grid;
+    place-items: center;
+    border-radius: 9px;
+    background: #1b2b40;
+    border: 1px solid #2b4057;
+    color: #a8c1d4;
+}
+.nav-badge svg {
+    width: 17px;
+    height: 17px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.sidebar a.active .nav-badge {
+    color: #5eead4;
+    background: rgba(45, 212, 191, .13);
+    border-color: rgba(45, 212, 191, .28);
+}
+.theme-toggle {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0 0 22px;
+    padding: 11px 12px;
+    border: 1px solid #2b4057;
+    border-radius: 10px;
+    background: #17263a;
+    color: #dbe7f2;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+}
+.theme-toggle svg {
+    width: 17px;
+    height: 17px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+}
+.sidebar-toggle {
+    display: none;
+    position: fixed;
+    top: 14px;
+    left: 14px;
+    z-index: 1102;
+    width: 44px;
+    height: 44px;
+    border: 1px solid #2b4057;
+    border-radius: 12px;
+    background: #101c2d;
+    color: #e2e8f0;
+    font-size: 22px;
+    cursor: pointer;
+}
+.sidebar-backdrop { display: none; }
+@media (max-width: 760px) {
+    body {
+        padding: 78px 14px 24px !important;
+    }
+    .sidebar {
+        width: 270px;
+        transform: translateX(-105%);
+        transition: transform .24s ease;
+        z-index: 1101;
+    }
+    .sidebar.open { transform: translateX(0); }
+    .sidebar-toggle { display: block; }
+    .sidebar-backdrop.show {
+        display: block;
+        position: fixed;
+        inset: 0;
+        z-index: 1100;
+        background: rgba(2, 6, 23, .65);
+    }
+}
+
+/* Shared ProofPilot light theme */
+html[data-theme="light"] body {
+    background: #f4f7fb !important;
+    color: #172033 !important;
+}
+html[data-theme="light"] .sidebar {
+    background: #ffffff !important;
+    border-right-color: #e2e8f0 !important;
+    box-shadow: 4px 0 22px rgba(15, 23, 42, .05);
+}
+html[data-theme="light"] .sidebar-brand,
+html[data-theme="light"] h1,
+html[data-theme="light"] .settings-card h2 {
+    color: #172033 !important;
+}
+html[data-theme="light"] .sidebar a { color: #475569 !important; }
+html[data-theme="light"] .sidebar a:hover,
+html[data-theme="light"] .sidebar a.active {
+    color: #0f766e !important;
+    background: #e6f7f4 !important;
+}
+html[data-theme="light"] .nav-badge {
+    background: #f1f5f9 !important;
+    border-color: #dbe3ec !important;
+    color: #475569 !important;
+}
+html[data-theme="light"] .theme-toggle {
+    background: #f1f5f9 !important;
+    color: #334155 !important;
+    border-color: #dbe3ec !important;
+}
+html[data-theme="light"] .sidebar-toggle {
+    background: #ffffff !important;
+    color: #172033 !important;
+    border-color: #dbe3ec !important;
+}
+html[data-theme="light"] .settings-card,
+html[data-theme="light"] .profile-container,
+html[data-theme="light"] .panel,
+html[data-theme="light"] .card,
+html[data-theme="light"] .memory-stat-card,
+html[data-theme="light"] .memory-stat-panel,
+html[data-theme="light"] .memory-timeline-panel,
+html[data-theme="light"] .sorting-panel,
+html[data-theme="light"] .live-insight-panel {
+    background: #ffffff !important;
+    color: #334155 !important;
+    border-color: #e2e8f0 !important;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, .05) !important;
+}
+html[data-theme="light"] label,
+html[data-theme="light"] p,
+html[data-theme="light"] .field-label,
+html[data-theme="light"] .field-value,
+html[data-theme="light"] .sorting-description {
+    color: #475569;
+}
+html[data-theme="light"] input,
+html[data-theme="light"] select,
+html[data-theme="light"] textarea {
+    background: #ffffff !important;
+    color: #172033 !important;
+    border-color: #cbd5e1 !important;
+}
+html[data-theme="light"] a { color: #0f766e; }
+
 </style>
         </head>
         <body>
+<button class="sidebar-toggle" id="sidebarToggle" type="button" aria-label="Open navigation">&#9776;</button>
+<div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+<nav class="sidebar" id="proofpilotSidebar" aria-label="Main navigation">
+<div class="sidebar-brand">ProofPilot <span>AI</span></div>
+<button class="theme-toggle" type="button" data-theme-toggle aria-label="Switch to light mode">
+<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/></svg>
+<span data-theme-label>Switch to light mode</span></button>
+<div class="sidebar-label">Workspace</div>
+<a href="/dashboard"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5M9 21v-7h6v7"/></svg></span><span>Dashboard</span></a>
+<a href="/app"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span><span>New Decision</span></a>
+<a href="/compare"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg></span><span>Decision History</span></a>
+<a href="/memory" class="active" aria-current="page"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="6"/><path d="m9.5 12 1.7 1.7 3.5-3.5"/></svg></span><span>AI Decision Memory</span></a>
+<a href="/insights"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M22 19V3"/></svg></span><span>Insights</span></a>
+<div class="sidebar-label">Account</div>
+<a href="/profile"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span><span>Profile</span></a>
+<a href="/settings"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.6a8 8 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.6-1.4-2.4 1.4-1.1a7 7 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.6a8 8 0 0 1 1.7-1l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.7 1l1.7-.6 1.4 2.4-1.4 1.1a7 7 0 0 1 0 2Z"/></svg></span><span>Settings</span></a>
+<a href="/logout"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3"/><path d="M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7"/></svg></span><span>Logout</span></a>
+</nav>
+
 
 <div class="pp-brand">
     <div class="pp-brand-mark">PP</div>
@@ -6406,7 +8081,54 @@ a:hover {
                     <a href="/insights">AI Decision Insights</a>
                 </p>
             </div>
-        </body>
+
+<script>
+(function () {
+    const sidebar = document.getElementById('proofpilotSidebar');
+    const toggle = document.getElementById('sidebarToggle');
+    const backdrop = document.getElementById('sidebarBackdrop');
+    const themeButtons = document.querySelectorAll('[data-theme-toggle]');
+
+    function applyTheme(theme) {
+        document.documentElement.dataset.theme = theme;
+        try { localStorage.setItem('proofpilot-theme', theme); } catch (e) {}
+        themeButtons.forEach(function (button) {
+            const label = theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode';
+            const text = button.querySelector('[data-theme-label]');
+            if (text) text.textContent = label;
+            button.setAttribute('aria-label', label);
+        });
+    }
+
+    let savedTheme = 'dark';
+    try { savedTheme = localStorage.getItem('proofpilot-theme') || 'dark'; } catch (e) {}
+    applyTheme(savedTheme);
+
+    themeButtons.forEach(function (button) {
+        button.addEventListener('click', function () {
+            applyTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
+        });
+    });
+
+    function closeMenu() {
+        if (sidebar) sidebar.classList.remove('open');
+        if (backdrop) backdrop.classList.remove('show');
+    }
+
+    if (toggle && sidebar && backdrop) {
+        toggle.addEventListener('click', function () {
+            sidebar.classList.toggle('open');
+            backdrop.classList.toggle('show');
+        });
+        backdrop.addEventListener('click', closeMenu);
+        sidebar.querySelectorAll('a').forEach(function (link) {
+            link.addEventListener('click', closeMenu);
+        });
+    }
+})();
+</script>
+
+</body>
         </html>
     """, query=query, matches=matches, report=report, error=error, csrf_token=session["auth_csrf_token"], selected_category=selected_category, selected_sort=selected_sort, favorites_only=favorites_only, memory_total=memory_total, memory_favorites=memory_favorites, memory_categories=memory_categories, memory_top_tags=memory_top_tags, memory_favorite_percentage=memory_favorite_percentage, memory_timeline=memory_timeline)
 
@@ -6434,8 +8156,22 @@ def home():
 
     if request.method == "POST":
         decision = request.form.get("decision", "").strip()
+        attachment_context = ""
+        uploaded_images = []
 
-        if not decision:
+        try:
+            attachment_context = extract_uploaded_documents(
+                request.files.getlist("attachments")
+            )
+            uploaded_images = extract_uploaded_images(
+                request.files.getlist("images")
+            )
+        except ValueError as upload_error:
+            error = str(upload_error)
+
+        if error:
+            pass
+        elif not decision:
             error = "Please enter a decision to analyse."
 
         elif not os.environ.get("SERV_API_KEY"):
@@ -6545,7 +8281,28 @@ Keep the action plan realistic and relevant to the user's decision. Do not inven
                         },
                         {
                             "role": "user",
-                            "content": f"Analyse this decision:\n{decision}"
+                            "content": (
+                                [
+                                    {
+                                        "type": "text",
+                                        "text": f"Analyse this decision:\n{decision}" + (
+                                            f"\n\nSupporting document contents:\n{attachment_context}"
+                                            if attachment_context else ""
+                                        )
+                                    }
+                                ] + [
+                                    {
+                                        "type": "image_url",
+                                        "image_url": {"url": image["data_url"]}
+                                    }
+                                    for image in uploaded_images
+                                ]
+                                if uploaded_images
+                                else f"Analyse this decision:\n{decision}" + (
+                                    f"\n\nSupporting document contents:\n{attachment_context}"
+                                    if attachment_context else ""
+                                )
+                            )
                         }
                     ]
                 )
@@ -6794,6 +8551,165 @@ textarea:focus {
 
 textarea::placeholder {
     color: #8295a8;
+}
+
+.decision-composer {
+    position: relative;
+    padding: 24px;
+    border: 1px solid #294b5a;
+    border-radius: 20px;
+    background: linear-gradient(145deg, #142638, #0d1b2b);
+    box-shadow: 0 18px 45px rgba(0, 0, 0, .24);
+}
+
+.decision-composer textarea {
+    min-height: 125px;
+    padding: 16px;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    resize: vertical;
+}
+
+.decision-composer textarea:focus {
+    border: 0;
+    box-shadow: none;
+}
+
+.composer-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid rgba(148, 163, 184, .16);
+}
+
+.composer-tools {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.composer-icon-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 42px;
+    height: 42px;
+    padding: 0;
+    border: 1px solid #385266;
+    border-radius: 12px;
+    background: #102235;
+    color: #9fb4c5;
+    cursor: pointer;
+}
+
+.composer-icon-button:hover {
+    border-color: #2dd4bf;
+    color: #2dd4bf;
+}
+
+.composer-send-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    min-height: 44px;
+    padding: 0 20px;
+    border: 0;
+    border-radius: 12px;
+    background: #0d9488;
+    color: #ffffff;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.composer-send-button:hover {
+    background: #0f766e;
+}
+
+.composer-attachment-menu {
+    position: absolute;
+    bottom: 76px;
+    left: 24px;
+    z-index: 50;
+    display: none;
+    min-width: 245px;
+    padding: 8px;
+    border: 1px solid rgba(148, 163, 184, .18);
+    border-radius: 17px;
+    background: #17212d;
+    box-shadow: 0 18px 45px rgba(0, 0, 0, .48);
+    backdrop-filter: blur(18px);
+}
+
+.composer-attachment-menu.open {
+    display: grid;
+    gap: 5px;
+}
+
+.composer-attachment-menu button {
+    width: 100%;
+    padding: 11px 12px;
+    border: 0;
+    border-radius: 9px;
+    background: transparent;
+    color: #e2e8f0;
+    text-align: left;
+    cursor: pointer;
+}
+
+.composer-attachment-menu button:hover {
+    background: rgba(45, 212, 191, .1);
+}
+
+.composer-previews {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 12px;
+}
+
+.composer-preview {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 100%;
+    padding: 7px 10px;
+    border: 1px solid #385266;
+    border-radius: 10px;
+    background: #102235;
+    color: #cbd5e1;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+
+.composer-preview button {
+    padding: 0 3px;
+    border: 0;
+    background: transparent;
+    color: #fca5a5;
+    cursor: pointer;
+}
+
+@media (max-width: 650px) {
+    .decision-composer {
+        padding: 16px;
+    }
+
+    .composer-toolbar {
+        gap: 8px;
+    }
+
+    .composer-send-button {
+        padding: 0 14px;
+    }
+
+    .composer-attachment-menu {
+        left: 16px;
+    }
 }
 
 button {
@@ -7094,10 +9010,210 @@ button:hover {
     }
 }
 
+
+/* Shared ProofPilot navigation */
+body { padding-left:285px !important; }
+.sidebar {
+    position:fixed; top:0; left:0; bottom:0; width:260px;
+    padding:28px 18px; background:#101c2d;
+    border-right:1px solid #26394d; z-index:1000; overflow-y:auto;
+}
+.sidebar-brand { color:#f1f5f9; font-size:22px; font-weight:800; margin:0 0 32px 8px; }
+.sidebar-brand span { color:#2dd4bf; }
+
+.theme-toggle {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    width: 100%;
+    margin: -18px 0 24px;
+    padding: 11px 13px;
+    border: 1px solid #30445a;
+    border-radius: 11px;
+    background: #17283b;
+    color: #cbd5e1;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background .2s, border-color .2s;
+}
+.theme-toggle:hover {
+    background: rgba(45,212,191,.12);
+    border-color: #2dd4bf;
+}
+.theme-toggle svg {
+    width: 19px;
+    height: 19px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.sidebar-label { color:#718096; font-size:11px; font-weight:700; letter-spacing:1.2px; margin:24px 8px 10px; text-transform:uppercase; }
+.sidebar a { display:flex; align-items:center; gap:12px; color:#cbd5e1; text-decoration:none; padding:9px 12px; margin:4px 0; border-radius:9px; font-size:14px; }
+.sidebar a:hover, .sidebar a.active { background:rgba(45,212,191,.13); color:#2dd4bf; }
+.nav-badge { width:32px; height:32px; flex:0 0 32px; display:inline-flex; align-items:center; justify-content:center; border:1px solid #34485d; border-radius:9px; background:#17263a; color:#9fb0c3; }
+.nav-badge svg { width:18px; height:18px; display:block; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+.sidebar a:hover .nav-badge, .sidebar a.active .nav-badge { background:rgba(45,212,191,.16); border-color:#2dd4bf; color:#2dd4bf; }
+.sidebar a.sidebar-section-link { display:block; margin:24px 8px 10px; padding:0; color:#718096; background:transparent; font-size:11px; font-weight:700; letter-spacing:1.2px; text-transform:uppercase; }
+.sidebar a.sidebar-section-link:hover { color:#2dd4bf; background:transparent; }
+.sidebar-toggle { display:none; position:fixed; top:14px; left:14px; z-index:1100; padding:10px 14px; border:1px solid #385266; border-radius:9px; background:#101c2d; color:#2dd4bf; font-size:20px; cursor:pointer; }
+.sidebar-backdrop { display:none; }
+@media(max-width:760px) {
+    body { padding:76px 14px 20px !important; }
+    .sidebar { transform:translateX(-100%); transition:transform .25s ease; width:260px; }
+    .sidebar.open { transform:translateX(0); }
+    .sidebar-toggle { display:block; }
+    .sidebar-backdrop.open { display:block; position:fixed; inset:0; z-index:900; background:rgba(0,0,0,.55); }
+}
+
+
+/* ProofPilot New Decision light theme */
+html[data-theme="light"] body {
+    background: #f4f7fb !important;
+    color: #172033 !important;
+}
+
+html[data-theme="light"] h1,
+html[data-theme="light"] h2,
+html[data-theme="light"] h3,
+html[data-theme="light"] .pp-brand-name {
+    color: #172033 !important;
+}
+
+html[data-theme="light"] .sidebar {
+    background: #ffffff !important;
+    border-right-color: #e2e8f0 !important;
+    box-shadow: 4px 0 22px rgba(15, 23, 42, .05);
+}
+
+html[data-theme="light"] .sidebar-brand {
+    color: #172033 !important;
+}
+
+html[data-theme="light"] .sidebar a {
+    color: #475569 !important;
+}
+
+html[data-theme="light"] .sidebar a:hover,
+html[data-theme="light"] .sidebar a.active {
+    color: #0f766e !important;
+    background: #e6f7f4 !important;
+}
+
+html[data-theme="light"] .nav-badge {
+    background: #f1f5f9 !important;
+    border-color: #dbe3ec !important;
+    color: #475569 !important;
+}
+
+html[data-theme="light"] .theme-toggle {
+    background: #f1f5f9 !important;
+    color: #334155 !important;
+    border-color: #dbe3ec !important;
+}
+
+html[data-theme="light"] .decision-composer,
+html[data-theme="light"] body > form {
+    background: #ffffff !important;
+    border-color: #e2e8f0 !important;
+    box-shadow: 0 12px 32px rgba(15, 23, 42, .07) !important;
+}
+
+html[data-theme="light"] .decision-composer textarea,
+html[data-theme="light"] textarea {
+    color: #172033 !important;
+}
+
+html[data-theme="light"] textarea::placeholder {
+    color: #94a3b8 !important;
+}
+
+html[data-theme="light"] .composer-toolbar {
+    border-top-color: #e2e8f0 !important;
+}
+
+html[data-theme="light"] .composer-icon-button,
+html[data-theme="light"] .composer-preview {
+    background: #f8fafc !important;
+    border-color: #dbe3ec !important;
+    color: #475569 !important;
+}
+
+html[data-theme="light"] .composer-attachment-menu {
+    background: #ffffff !important;
+    border-color: #e2e8f0 !important;
+    box-shadow: 0 18px 45px rgba(15, 23, 42, .16) !important;
+}
+
+html[data-theme="light"] .composer-attachment-menu button {
+    color: #334155 !important;
+}
+
+html[data-theme="light"] .composer-attachment-menu button:hover {
+    background: #e6f7f4 !important;
+}
+
+html[data-theme="light"] .analysis,
+html[data-theme="light"] .analysis p,
+html[data-theme="light"] .analysis li {
+    color: #334155 !important;
+}
+
+html[data-theme="light"] .analysis strong {
+    color: #172033 !important;
+}
+
+html[data-theme="light"] .analysis blockquote,
+html[data-theme="light"] .analysis code {
+    background: #f1f5f9 !important;
+    color: #334155 !important;
+}
+
+html[data-theme="light"] .analysis hr {
+    border-top-color: #e2e8f0 !important;
+}
+
+html[data-theme="light"] .score-summary {
+    background: #ffffff !important;
+    border-color: #e2e8f0 !important;
+    color: #334155 !important;
+}
+
+html[data-theme="light"] .score-summary h3 {
+    color: #0f766e !important;
+}
+
 </style>
         </head>
 
         <body>
+
+<button class="sidebar-toggle" id="sidebarToggle" aria-label="Open navigation" aria-expanded="false">?</button>
+<div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+<nav class="sidebar" id="proofpilotSidebar" aria-label="Main navigation">
+    <div class="sidebar-brand">ProofPilot <span>AI</span></div>
+            <button type="button" class="theme-toggle" data-theme-toggle aria-label="Switch to light mode">
+                <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <circle cx="12" cy="12" r="4"/>
+                    <path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/>
+                </svg>
+                <span>Light mode</span>
+            </button>
+    <a href="/dashboard" class="sidebar-section-link">Main</a>
+    <a href="/dashboard"><span class="nav-badge"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span>Dashboard</a>
+    <a href="/app" class="active"><span class="nav-badge"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>New Decision</a>
+    <a href="/compare"><span class="nav-badge"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>Decision History</a>
+    <a href="/memory"><span class="nav-badge"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M10.8 7.2 6.2 15.8M13.2 7.2l4.6 8.6M7.5 18h9"/></svg></span>AI Decision Memory</a>
+    <a href="/insights"><span class="nav-badge"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span>Insights</a>
+    <div class="sidebar-label">Account</div>
+    <a href="/profile"><span class="nav-badge"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c.8-4 3.5-6 8-6s7.2 2 8 6"/></svg></span>Profile</a>
+    <a href="/settings"><span class="nav-badge"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></svg></span>Settings</a>
+    <a href="/logout"><span class="nav-badge"><svg viewBox="0 0 24 24"><path d="M10 17l5-5-5-5M15 12H3"/></svg></span>Log out</a>
+</nav>
+
 
 <div class="pp-brand">
     <div class="pp-brand-mark">PP</div>
@@ -7129,76 +9245,246 @@ button:hover {
                             <div class="dropdown-label">SIGNED IN AS</div>
                             <div class="dropdown-username">{{ session.get("username", "User") }}</div>
                             <div class="dropdown-divider"></div>
-                            <a class="profile-link" href="/profile">My Profile</a>
-                            <a class="profile-link" href="/settings">Account Settings</a>
-                            <a class="logout-link" href="/logout">Log Out</a>
+
                         </div>
                     </details>
                 </div>
             </header>
-            <p><a href="/compare">Compare Saved Decisions</a></p>
             <p><a href="/dashboard">Decision Dashboard</a></p>
             <p><a href="/insights">AI Decision Insights</a></p>
             <p><a href="/memory">AI Decision Memory</a></p>
 
-            <p>Don't just ask AI. Audit the decision before you act.</p>
-<p>ProofPilot AI is an intelligent decision-support tool that helps individuals and businesses evaluate important choices before taking action.</p>
+            <p>Make informed decisions with clarity and confidence.</p>
 
-<p>It identifies key assumptions, potential benefits, risks, missing information, and practical recommendations. Every analysis includes a confidence assessment and an audit trail to make the reasoning easier to review.</p>
-
-            <form method="POST">
+            <form class="decision-composer" method="POST" enctype="multipart/form-data">
                 <h3>What decision do you need help with?</h3>
 
-                <textarea name="decision"
-                    placeholder="Should I invest $1,000 in online advertising?"
+                <textarea id="decisionInput" name="decision"
+                    placeholder="Ask ProofPilot AI about a decision you are considering..."
                     required>{{ decision }}</textarea>
 
-                <br><br>
+                <input type="file" id="documentInput" name="attachments"
+                    accept=".pdf,.docx,.txt" multiple hidden>
 
-                <button type="submit">Analyze My Decision</button>
+                <input type="file" id="imageInput" name="images"
+                    accept="image/*" multiple hidden>
+
+                <div class="composer-previews" id="composerPreviews"></div>
+
+                <div class="composer-attachment-menu" id="attachmentMenu">
+                    <button type="button" id="uploadDocumentsButton">
+                        <span aria-hidden="true">?</span>
+                        Add photos and files
+                    </button>
+                </div>
+
+                <div class="composer-toolbar">
+                    <div class="composer-tools">
+                        <button class="composer-icon-button" type="button"
+                            id="attachmentButton" aria-label="Attach files"
+                            title="Attach files">
+                            <svg width="21" height="21" viewBox="0 0 24 24"
+                                fill="none" stroke="currentColor" stroke-width="2"
+                                stroke-linecap="round" stroke-linejoin="round"
+                                aria-hidden="true">
+                                <path d="M12 5v14M5 12h14"/>
+                            </svg>
+                        </button>
+
+                        <button class="composer-icon-button" type="button"
+                            id="microphoneButton" aria-label="Voice input"
+                            title="Voice input">
+                            <svg width="20" height="20" viewBox="0 0 24 24"
+                                fill="none" stroke="currentColor" stroke-width="2"
+                                stroke-linecap="round" stroke-linejoin="round"
+                                aria-hidden="true">
+                                <rect x="9" y="2" width="6" height="12" rx="3"/>
+                                <path d="M5 10a7 7 0 0 0 14 0M12 17v5m-4 0h8"/>
+                            </svg>
+                        </button>
+                    </div>
+
+                    <button class="composer-send-button" type="submit">
+                        Analyze
+                        <svg width="17" height="17" viewBox="0 0 24 24"
+                            fill="none" stroke="currentColor" stroke-width="2"
+                            stroke-linecap="round" stroke-linejoin="round"
+                            aria-hidden="true">
+                            <path d="M5 12h14M13 6l6 6-6 6"/>
+                        </svg>
+                    </button>
+                </div>
+
+                <p id="voiceStatus" role="status" aria-live="polite"
+                    style="display:none; margin:10px 0 0; color:#9fb4c5; font-size:13px;"></p>
             </form>
+
+            <script>
+            (() => {
+                const menu = document.getElementById("attachmentMenu");
+                const attachButton = document.getElementById("attachmentButton");
+                const documentInput = document.getElementById("documentInput");
+                const imageInput = document.getElementById("imageInput");
+                const previews = document.getElementById("composerPreviews");
+                const textarea = document.getElementById("decisionInput");
+                const voiceButton = document.getElementById("microphoneButton");
+                const voiceStatus = document.getElementById("voiceStatus");
+
+                if (
+    !menu ||
+    !attachButton ||
+    !documentInput ||
+    !imageInput ||
+    !previews ||
+    !textarea ||
+    !voiceButton ||
+    !voiceStatus
+) {
+    console.error("ProofPilot composer: required elements were not found.");
+    return;
+}
+
+                attachButton.addEventListener("click", () => {
+                    menu.classList.toggle("open");
+                });
+
+                document.getElementById("uploadDocumentsButton").addEventListener("click", () => {
+                    menu.classList.remove("open");
+                    const combinedInput = document.createElement("input");
+                    combinedInput.type = "file";
+                    combinedInput.accept = ".pdf,.docx,.txt,image/jpeg,image/png,image/webp";
+                    combinedInput.multiple = true;
+                    combinedInput.addEventListener("change", () => {
+                        const documents = new DataTransfer();
+                        const images = new DataTransfer();
+
+                        Array.from(combinedInput.files).forEach(file => {
+                            if (file.type.startsWith("image/")) {
+                                images.items.add(file);
+                            } else {
+                                documents.items.add(file);
+                            }
+                        });
+
+                        documentInput.files = documents.files;
+                        imageInput.files = images.files;
+                        updatePreviews();
+                    });
+                    combinedInput.click();
+                });
+
+                document.addEventListener("click", (event) => {
+                    if (!menu.contains(event.target) && !attachButton.contains(event.target)) {
+                        menu.classList.remove("open");
+                    }
+                });
+
+                function updatePreviews() {
+                    previews.replaceChildren();
+
+                    [
+                        { input: documentInput, label: "Document" },
+                        { input: imageInput, label: "Image" }
+                    ].forEach(({ input, label }) => {
+                        Array.from(input.files).forEach((file, index) => {
+                            const chip = document.createElement("div");
+                            chip.className = "composer-preview";
+
+                            if (input === imageInput && file.type.startsWith("image/")) {
+                                const thumbnail = document.createElement("img");
+                                thumbnail.src = URL.createObjectURL(file);
+                                thumbnail.alt = file.name;
+                                thumbnail.style.width = "72px";
+                                thumbnail.style.height = "72px";
+                                thumbnail.style.objectFit = "cover";
+                                thumbnail.style.borderRadius = "8px";
+                                chip.appendChild(thumbnail);
+                            }
+
+                            const name = document.createElement("span");
+                            name.textContent = file.name;
+                            name.title = file.name;
+
+                            const remove = document.createElement("button");
+                            remove.type = "button";
+                            remove.textContent = "\u00D7";
+                            remove.setAttribute("aria-label", "Remove " + file.name);
+                            remove.addEventListener("click", () => {
+                                const transfer = new DataTransfer();
+                                Array.from(input.files).forEach((item, itemIndex) => {
+                                    if (itemIndex !== index) transfer.items.add(item);
+                                });
+                                input.files = transfer.files;
+                                updatePreviews();
+                            });
+
+                            chip.append(name, remove);
+                            previews.appendChild(chip);
+                        });
+                    });
+                }
+
+                documentInput.addEventListener("change", updatePreviews);
+                imageInput.addEventListener("change", updatePreviews);
+
+                const SpeechRecognition =
+                    window.SpeechRecognition || window.webkitSpeechRecognition;
+
+                if (!SpeechRecognition) {
+                    voiceButton.addEventListener("click", () => {
+                        voiceStatus.style.display = "block";
+                        voiceStatus.textContent =
+                            "Voice input is not supported by this browser. Try a supported browser.";
+                    });
+                } else {
+                    const recognition = new SpeechRecognition();
+                    recognition.lang = navigator.language || "en-US";
+                    recognition.continuous = false;
+                    recognition.interimResults = false;
+
+                    voiceButton.addEventListener("click", () => {
+                        voiceStatus.style.display = "block";
+                        voiceStatus.textContent = "Listening?";
+                        voiceButton.disabled = true;
+
+                        try {
+                            recognition.start();
+                        } catch (error) {
+                            voiceButton.disabled = false;
+                            voiceStatus.textContent =
+                                "Voice input could not start. Please try again.";
+                        }
+                    });
+
+                    recognition.addEventListener("result", (event) => {
+                        const transcript = event.results[0][0].transcript.trim();
+                        if (transcript) {
+                            const existing = textarea.value.trim();
+                            textarea.value = existing
+                                ? existing + " " + transcript
+                                : transcript;
+                            textarea.dispatchEvent(new Event("input", { bubbles: true }));
+                        }
+                        voiceStatus.textContent = "Transcription added. You can edit it before analysis.";
+                    });
+
+                    recognition.addEventListener("error", (event) => {
+                        voiceStatus.textContent = event.error === "not-allowed"
+                            ? "Microphone permission was denied. Allow microphone access in your browser."
+                            : "Voice input could not be completed. Please try again.";
+                    });
+
+                    recognition.addEventListener("end", () => {
+                        voiceButton.disabled = false;
+                    });
+                }
+            })();
+            </script>
 
             {% if error %}
                 <p class="error">{{ error }}</p>
             {% endif %}
-            <section class="decision-history-panel" style="margin:35px 0; padding:28px; background:#142235; border:1px solid rgba(45,212,191,0.2); border-radius:18px; box-shadow:0 12px 35px rgba(0,0,0,0.18);">
-                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:15px; margin-bottom:24px;">
-                    <div>
-                        <p style="color:#2DD4BF; font-size:12px; font-weight:700; letter-spacing:2px; text-transform:uppercase; margin:0 0 7px;">Your Decision Archive</p>
-                        <h2 style="color:#F1F5F9; font-size:25px; margin:0;">Decision History</h2>
-                        <p style="color:#94A3B8; margin:8px 0 0;">Review previous decisions and continue tracking their progress.</p>
-                    </div>
-                    <div style="background:#0B1220; border:1px solid rgba(45,212,191,0.25); border-radius:12px; padding:13px 20px; text-align:center;">
-                        <span style="display:block; color:#2DD4BF; font-size:25px; font-weight:800;">{{ history|length }}</span>
-                        <span style="color:#94A3B8; font-size:11px; text-transform:uppercase; letter-spacing:1px;">Saved decisions</span>
-                    </div>
-                </div>
 
-                {% if history %}
-                    <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:16px;">
-                        {% for item in history %}
-                            <article style="background:#0B1220; border:1px solid #26394D; border-radius:14px; padding:20px; display:flex; flex-direction:column; gap:14px;">
-                                <div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
-                                    <span style="color:#2DD4BF; font-size:11px; font-weight:700; letter-spacing:1px; text-transform:uppercase;">Saved decision</span>
-                                    <span style="color:#94A3B8; font-size:11px;">#{{ item[0] }}</span>
-                                </div>
-                                <h3 style="color:#F1F5F9; font-size:16px; line-height:1.5; margin:0; overflow-wrap:anywhere;">{{ item[1] }}</h3>
-                                <p style="color:#94A3B8; font-size:12px; margin:0;">Saved: {{ item[2] }}</p>
-                                <div style="display:flex; flex-wrap:wrap; gap:9px; margin-top:auto;">
-                                    <a href="/app?history_id={{ item[0] }}" style="flex:1; min-width:105px; text-align:center; padding:10px 12px; background:#2DD4BF; color:#0B1220; border-radius:8px; text-decoration:none; font-size:12px; font-weight:700;">Open Report</a>
-                                    <a href="/followup/{{ item[0] }}" style="flex:1; min-width:105px; text-align:center; padding:10px 12px; background:#1D3448; color:#F1F5F9; border:1px solid #36536A; border-radius:8px; text-decoration:none; font-size:12px; font-weight:700;">Track Follow-Up</a>
-                                    <a href="/outcome/{{ item[0] }}" style="flex:1; min-width:105px; text-align:center; padding:10px 12px; background:#1D3448; color:#2DD4BF; border:1px solid #2DD4BF; border-radius:8px; text-decoration:none; font-size:12px; font-weight:700;">Track Outcome</a>
-                                </div>
-                            </article>
-                        {% endfor %}
-                    </div>
-                {% else %}
-                    <div style="padding:35px 20px; text-align:center; background:#0B1220; border:1px dashed #36536A; border-radius:12px;">
-                        <h3 style="color:#F1F5F9; margin:0 0 8px;">No saved decisions yet</h3>
-                        <p style="color:#94A3B8; margin:0;">Your completed decision analyses will appear here.</p>
-                    </div>
-                {% endif %}
-            </section>
             
 {% if analysis %}
                 <div class="report">
@@ -7233,7 +9519,60 @@ button:hover {
                 </div>
             {% endif %}
 
-        </body>
+
+<script>
+(function () {
+    const sidebar = document.getElementById('proofpilotSidebar');
+    const toggle = document.getElementById('sidebarToggle');
+    const backdrop = document.getElementById('sidebarBackdrop');
+
+    const themeButtons = document.querySelectorAll('[data-theme-toggle]');
+
+    function applyTheme(theme) {
+        document.documentElement.dataset.theme = theme;
+        localStorage.setItem('proofpilot-theme', theme);
+
+        themeButtons.forEach(function (button) {
+            const label = button.querySelector('span');
+            const lightMode = theme === 'light';
+
+            if (label) {
+                label.textContent = lightMode ? 'Dark mode' : 'Light mode';
+            }
+
+            button.setAttribute(
+                'aria-label',
+                lightMode ? 'Switch to dark mode' : 'Switch to light mode'
+            );
+        });
+    }
+
+    const savedTheme = localStorage.getItem('proofpilot-theme') || 'dark';
+    applyTheme(savedTheme);
+
+    themeButtons.forEach(function (button) {
+        button.addEventListener('click', function () {
+            const currentTheme = document.documentElement.dataset.theme || 'dark';
+            applyTheme(currentTheme === 'dark' ? 'light' : 'dark');
+        });
+    });
+
+    function closeMenu() {
+        sidebar.classList.remove('open');
+        backdrop.classList.remove('open');
+        toggle.setAttribute('aria-expanded', 'false');
+    }
+    toggle.addEventListener('click', function () {
+        const opening = !sidebar.classList.contains('open');
+        sidebar.classList.toggle('open', opening);
+        backdrop.classList.toggle('open', opening);
+        toggle.setAttribute('aria-expanded', String(opening));
+    });
+    backdrop.addEventListener('click', closeMenu);
+})();
+</script>
+
+</body>
         </html>
         """,
         decision=decision,
