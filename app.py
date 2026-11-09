@@ -256,7 +256,7 @@ def format_ai_report(text):
         if re.match(r"^[-*_]{3,}$", line):
             close_paragraph()
             close_list()
-            output.append("<hr>")
+            # Skip Markdown horizontal rules for a cleaner report layout.
             continue
 
         unordered = re.match(r"^[-*+]\s+(.+)$", line)
@@ -8774,7 +8774,7 @@ button:hover {
 
 .analysis {
     white-space: normal;
-    line-height: 1.65;
+    line-height: 1.8;
     overflow-wrap: anywhere;
     color: #dbe5ef;
     font-size: 15px;
@@ -8782,18 +8782,20 @@ button:hover {
 }
 
 .analysis p {
-    margin: 0 0 12px;
+    margin: 0 0 18px;
     color: #dbe5ef;
+    line-height: 1.8;
 }
 
 .analysis h2,
 .analysis h3,
 .analysis h4 {
-    margin: 20px 0 9px;
-    padding-bottom: 7px;
-    border-bottom: 1px solid rgba(45,212,191,0.2);
+    margin: 26px 0 12px;
+    padding-bottom: 0;
+    border-bottom: none;
     color: #2dd4bf;
-    line-height: 1.4;
+    line-height: 1.45;
+    font-weight: 700;
 }
 
 .analysis h2 {
@@ -8815,14 +8817,16 @@ button:hover {
 
 .analysis ul,
 .analysis ol {
-    margin: 7px 0 14px;
+    margin: 10px 0 20px;
     padding-left: 27px;
+    line-height: 1.8;
 }
 
 .analysis li {
-    margin-bottom: 6px;
+    margin-bottom: 10px;
     padding-left: 5px;
     color: #dbe5ef;
+    line-height: 1.75;
 }
 
 .analysis li::marker {
