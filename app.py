@@ -9059,14 +9059,79 @@ body { padding-left:285px !important; }
 .sidebar a:hover .nav-badge, .sidebar a.active .nav-badge { background:rgba(45,212,191,.16); border-color:#2dd4bf; color:#2dd4bf; }
 .sidebar a.sidebar-section-link { display:block; margin:24px 8px 10px; padding:0; color:#718096; background:transparent; font-size:11px; font-weight:700; letter-spacing:1.2px; text-transform:uppercase; }
 .sidebar a.sidebar-section-link:hover { color:#2dd4bf; background:transparent; }
-.sidebar-toggle { display:none; position:fixed; top:14px; left:14px; z-index:1100; padding:10px 14px; border:1px solid #385266; border-radius:9px; background:#101c2d; color:#2dd4bf; font-size:20px; cursor:pointer; }
-.sidebar-backdrop { display:none; }
-@media(max-width:760px) {
-    body { padding:76px 14px 20px !important; }
-    .sidebar { transform:translateX(-100%); transition:transform .25s ease; width:260px; }
-    .sidebar.open { transform:translateX(0); }
-    .sidebar-toggle { display:block; }
-    .sidebar-backdrop.open { display:block; position:fixed; inset:0; z-index:900; background:rgba(0,0,0,.55); }
+/* ChatGPT-style mobile navigation */
+.sidebar-toggle {
+    display: none;
+    position: fixed;
+    top: 12px;
+    left: 12px;
+    z-index: 1100;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 1px solid #385266;
+    border-radius: 12px;
+    background: rgba(16, 28, 45, .96);
+    color: #cbd5e1;
+    font-size: 0;
+    cursor: pointer;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 6px 20px rgba(0,0,0,.18);
+}
+
+.sidebar-toggle::before {
+    content: "?";
+    font-size: 23px;
+    line-height: 1;
+}
+
+.sidebar-toggle:hover {
+    background: #17283b;
+    color: #2dd4bf;
+}
+
+.sidebar-backdrop {
+    display: none;
+}
+
+@media (max-width: 760px) {
+    body {
+        padding: 68px 12px 20px !important;
+    }
+
+    .sidebar {
+        top: 0;
+        left: 0;
+        bottom: 0;
+        width: min(82vw, 300px);
+        padding: 22px 16px;
+        transform: translateX(-105%);
+        transition: transform .28s ease;
+        box-shadow: 18px 0 45px rgba(0,0,0,.28);
+        overscroll-behavior: contain;
+    }
+
+    .sidebar.open {
+        transform: translateX(0);
+    }
+
+    .sidebar-toggle {
+        display: inline-flex;
+    }
+
+    .sidebar-backdrop.open {
+        display: block;
+        position: fixed;
+        inset: 0;
+        z-index: 900;
+        background: rgba(2, 6, 12, .58);
+        backdrop-filter: blur(2px);
+    }
+
+    .sidebar-brand {
+        margin-top: 4px;
+    }
 }
 
 
