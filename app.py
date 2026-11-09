@@ -693,7 +693,7 @@ def register():
         </head>
         <body>
             <div class="box">
-                
+
                 <div class="brand">
                     <div class="brand-mark">PP</div>
                     <p class="brand-name">ProofPilot <span>AI</span></p>
@@ -1093,7 +1093,7 @@ def login():
         </head>
         <body>
             <div class="box">
-                
+
                 <div class="brand">
                     <div class="brand-mark">PP</div>
                     <p class="brand-name">ProofPilot <span>AI</span></p>
@@ -1743,7 +1743,7 @@ def settings():
                 color: #38bdf8;
                 text-decoration: none;
             }
-        
+
 /* ProofPilot AI shared page branding */
 .pp-brand {
     text-align: center;
@@ -2270,13 +2270,13 @@ html[data-theme="light"] a { color: #0f766e; }
 
     function closeMenu() {
         if (sidebar) sidebar.classList.remove('open');
-        if (backdrop) backdrop.classList.remove('show');
+        if (backdrop) backdrop.classList.remove('open');
     }
 
     if (toggle && sidebar && backdrop) {
         toggle.addEventListener('click', function () {
             sidebar.classList.toggle('open');
-            backdrop.classList.toggle('show');
+            backdrop.classList.toggle('open');
         });
         backdrop.addEventListener('click', closeMenu);
         sidebar.querySelectorAll('a').forEach(function (link) {
@@ -2376,7 +2376,7 @@ def profile():
                 font-weight: bold;
             }
             .back-link:hover { background: #0369a1; }
-        
+
 /* ProofPilot AI shared page branding */
 .pp-brand {
     text-align: center;
@@ -2735,13 +2735,13 @@ html[data-theme="light"] a { color: #0f766e; }
 
     function closeMenu() {
         if (sidebar) sidebar.classList.remove('open');
-        if (backdrop) backdrop.classList.remove('show');
+        if (backdrop) backdrop.classList.remove('open');
     }
 
     if (toggle && sidebar && backdrop) {
         toggle.addEventListener('click', function () {
             sidebar.classList.toggle('open');
-            backdrop.classList.toggle('show');
+            backdrop.classList.toggle('open');
         });
         backdrop.addEventListener('click', closeMenu);
         sidebar.querySelectorAll('a').forEach(function (link) {
@@ -3013,7 +3013,7 @@ def compare():
                         border: 1px solid #ddd;
                     }
                 }
-            
+
 /* ProofPilot AI shared page branding */
 .pp-brand {
     text-align: center;
@@ -3368,13 +3368,13 @@ html[data-theme="light"] a { color: #0f766e; }
 
     function closeMenu() {
         if (sidebar) sidebar.classList.remove('open');
-        if (backdrop) backdrop.classList.remove('show');
+        if (backdrop) backdrop.classList.remove('open');
     }
 
     if (toggle && sidebar && backdrop) {
         toggle.addEventListener('click', function () {
             sidebar.classList.toggle('open');
-            backdrop.classList.toggle('show');
+            backdrop.classList.toggle('open');
         });
         backdrop.addEventListener('click', closeMenu);
         sidebar.querySelectorAll('a').forEach(function (link) {
@@ -3777,16 +3777,106 @@ body { padding-left: 285px; }
     background: #101c2d; color: #2dd4bf; font-size: 20px; cursor: pointer;
 }
 .sidebar-backdrop { display: none; }
+.dashboard-mobile-header { display: none; }
+
 @media (max-width: 760px) {
-    body { padding: 76px 14px 20px; }
-    .sidebar { transform: translateX(-100%); transition: transform .25s ease; width: 260px; }
-    .sidebar.open { transform: translateX(0); }
-    .sidebar-toggle { display: block; }
+    body {
+        padding: 76px 14px 20px !important;
+        overflow-x: hidden;
+    }
+    .dashboard-mobile-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 64px;
+        padding: 0 14px;
+        background: #0b1220;
+        border-bottom: 1px solid #26394d;
+        z-index: 1300;
+    }
+    .sidebar-toggle {
+        position: static;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 44px;
+        height: 44px;
+        padding: 0;
+        border: 1px solid #385266;
+        border-radius: 9px;
+        background: #101c2d;
+        color: #2dd4bf;
+        font-size: 25px;
+        line-height: 1;
+        cursor: pointer;
+    }
+    .dashboard-mobile-profile {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        min-width: 0;
+        margin-left: auto;
+    }
+    .dashboard-mobile-avatar {
+        display: block;
+        width: 36px;
+        height: 36px;
+        flex: 0 0 36px;
+        border-radius: 50%;
+        object-fit: cover;
+        border: 1px solid #385266;
+    }
+    .dashboard-mobile-avatar-initial {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        background: #17283b;
+        color: #2dd4bf;
+        font-weight: 700;
+    }
+    .dashboard-mobile-profile-name {
+        max-width: 150px;
+        overflow: hidden;
+        color: #f1f5f9;
+        font-size: 14px;
+        font-weight: 600;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .sidebar {
+        position: fixed;
+        top: 0;
+        left: 0;
+        bottom: 0;
+        width: 260px;
+        max-width: 85vw;
+        z-index: 1200;
+        transform: translateX(-110%);
+        visibility: hidden;
+        transition: transform .25s ease, visibility .25s ease;
+        pointer-events: none;
+    }
+    .sidebar.open {
+        transform: translateX(0);
+        visibility: visible;
+        pointer-events: auto;
+    }
     .sidebar-backdrop.open {
-        display: block; position: fixed; inset: 0; z-index: 900;
+        display: block;
+        position: fixed;
+        inset: 0;
+        z-index: 1100;
         background: rgba(0,0,0,.55);
     }
-    .container { margin: 0 auto; max-width: 100%; }
+    .container {
+        width: 100%;
+        margin: 0 auto;
+        max-width: 100%;
+    }
 }
 
 
@@ -3896,7 +3986,24 @@ html[data-theme="light"] .bar-track {
         </head>
         <body>
 
-        <button class="sidebar-toggle" id="sidebarToggle" aria-label="Open navigation" aria-expanded="false">?</button>
+        <header class="dashboard-mobile-header">
+            <button type="button" class="sidebar-toggle" id="sidebarToggle"
+                    aria-label="Open navigation" aria-controls="proofpilotSidebar"
+                    aria-expanded="false">&#9776;</button>
+            <div class="dashboard-mobile-profile">
+                {% if session.get("profile_photo") %}
+                    <img src="{{ url_for('profile_photo', filename=session['profile_photo']) }}"
+                         alt="Profile photo" class="dashboard-mobile-avatar">
+                {% else %}
+                    <span class="dashboard-mobile-avatar dashboard-mobile-avatar-initial">
+                        {{ session.get("username", "U")[:1]|upper }}
+                    </span>
+                {% endif %}
+                <span class="dashboard-mobile-profile-name">
+                    {{ session.get("username", "User") }}
+                </span>
+            </div>
+        </header>
         <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
         <nav class="sidebar" id="proofpilotSidebar" aria-label="Main navigation">
             <div class="sidebar-brand">ProofPilot <span>AI</span></div>
@@ -3920,13 +4027,6 @@ html[data-theme="light"] .bar-track {
         </nav>
 
             <div class="container">
-                <div class="brand">
-                    <div class="brand-mark">PP</div>
-                    <p class="brand-name">ProofPilot <span>AI</span></p>
-                    <div class="brand-tagline">Make Better Decisions. Build Better Outcomes.</div>
-                </div>
-
-                <h1>ProofPilot AI Decision Dashboard</h1>
                 <p style="text-align:center;">
                     An overview of your decisions and follow-up progress.
                 </p>
@@ -4224,7 +4324,7 @@ def followup(decision_id):
                     border-bottom: 1px solid #475569;
                     padding: 15px 0;
                 }
-            
+
 /* ProofPilot AI shared page branding */
 .pp-brand {
     text-align: center;
@@ -4492,7 +4592,7 @@ def decision_outcome(decision_id):
                 .muted {
                     color: #94A3B8;
                 }
-            
+
 /* ProofPilot AI shared page branding */
 .pp-brand {
     text-align: center;
@@ -4824,7 +4924,7 @@ def decision_review(decision_id):
                 .error { color: #FCA5A5; }
                 a { color: #2DD4BF; text-decoration: none; }
                 .muted { color: #94A3B8; }
-            
+
 /* ProofPilot AI shared page branding */
 .pp-brand {
     text-align: center;
@@ -6195,13 +6295,13 @@ html[data-theme="light"] a { color: #0f766e; }
 
     function closeMenu() {
         if (sidebar) sidebar.classList.remove('open');
-        if (backdrop) backdrop.classList.remove('show');
+        if (backdrop) backdrop.classList.remove('open');
     }
 
     if (toggle && sidebar && backdrop) {
         toggle.addEventListener('click', function () {
             sidebar.classList.toggle('open');
-            backdrop.classList.toggle('show');
+            backdrop.classList.toggle('open');
         });
         backdrop.addEventListener('click', closeMenu);
         sidebar.querySelectorAll('a').forEach(function (link) {
@@ -6432,7 +6532,7 @@ def outcome_insights():
                     body { padding: 20px 13px; }
                     .card { padding: 19px; }
                 }
-            
+
 /* ProofPilot AI shared page branding */
 .pp-brand {
     text-align: center;
@@ -8112,13 +8212,13 @@ html[data-theme="light"] a { color: #0f766e; }
 
     function closeMenu() {
         if (sidebar) sidebar.classList.remove('open');
-        if (backdrop) backdrop.classList.remove('show');
+        if (backdrop) backdrop.classList.remove('open');
     }
 
     if (toggle && sidebar && backdrop) {
         toggle.addEventListener('click', function () {
             sidebar.classList.toggle('open');
-            backdrop.classList.toggle('show');
+            backdrop.classList.toggle('open');
         });
         backdrop.addEventListener('click', closeMenu);
         sidebar.querySelectorAll('a').forEach(function (link) {
@@ -8891,7 +8991,7 @@ button:hover {
     }
 
     .profile-username {
-        display: none;
+        display: inline-block;
     }
 
     body > form,
@@ -9085,7 +9185,7 @@ body { padding-left:285px !important; }
 }
 
 .sidebar-toggle::before {
-    content: "?";
+    content: "\\2630";
     font-size: 23px;
     line-height: 1;
 }
@@ -9102,26 +9202,37 @@ body { padding-left:285px !important; }
 @media (max-width: 760px) {
     body {
         padding: 68px 12px 20px !important;
+        padding-left: 12px !important;
+        padding-right: 12px !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        box-sizing: border-box !important;
     }
 
     .sidebar {
-        top: 0;
-        left: 0;
-        bottom: 0;
-        width: min(82vw, 300px);
-        padding: 22px 16px;
-        transform: translateX(-105%);
-        transition: transform .28s ease;
+        position: fixed !important;
+        top: 0 !important;
+        left: 0 !important;
+        bottom: 0 !important;
+        width: min(82vw, 300px) !important;
+        max-width: 300px !important;
+        padding: 22px 16px !important;
+        transform: translateX(-110%) !important;
+        visibility: hidden;
+        transition: transform .28s ease, visibility .28s ease;
         box-shadow: 18px 0 45px rgba(0,0,0,.28);
         overscroll-behavior: contain;
+        z-index: 1000;
     }
 
     .sidebar.open {
-        transform: translateX(0);
+        transform: translateX(0) !important;
+        visibility: visible;
     }
 
     .sidebar-toggle {
-        display: inline-flex;
+        display: inline-flex !important;
+        z-index: 1100 !important;
     }
 
     .sidebar-backdrop.open {
@@ -9137,7 +9248,6 @@ body { padding-left:285px !important; }
         margin-top: 4px;
     }
 }
-
 
 /* ProofPilot New Decision light theme */
 html[data-theme="light"] body {
@@ -9269,6 +9379,10 @@ html[data-theme="light"] .score-summary h3 {
         display: none !important;
     }
 
+    .brand-name {
+        display: none !important;
+    }
+
     .topbar {
         margin: 0 0 14px !important;
         padding: 12px 14px !important;
@@ -9371,7 +9485,9 @@ html[data-theme="light"] .score-summary h3 {
 }
 
 </style>
-        </head>
+
+<meta name="viewport" content="width=device-width, initial-scale=1">
+</head>
 
         <body>
 
@@ -9408,9 +9524,6 @@ html[data-theme="light"] .score-summary h3 {
             <header class="topbar">
                 <a class="brand-name" href="/app">ProofPilot AI</a>
                 <div class="topbar-right">
-                    <div class="welcome-message">
-                        Welcome back, {{ session.get("username", "User") }}!
-                    </div>
                     <details class="profile-menu">
                         <summary aria-label="Open profile menu">
                             {% if session.get("profile_photo") %}
@@ -9669,7 +9782,7 @@ html[data-theme="light"] .score-summary h3 {
                 <p class="error">{{ error }}</p>
             {% endif %}
 
-            
+
 {% if analysis %}
                 <div class="report">
                     <h2>ProofPilot Decision Report</h2>
@@ -9685,14 +9798,14 @@ html[data-theme="light"] .score-summary h3 {
                             <p><strong>Score Rationale:</strong> {{ score_rationale }}</p>
                         </div>
                     {% endif %}
-                        
-                            
-                            
-                            
-                            
-                            
-                        
-                    
+
+
+
+
+
+
+
+
 
                     <h3>Your Decision</h3>
                     <p>{{ decision }}</p>
@@ -9767,7 +9880,7 @@ html[data-theme="light"] .score-summary h3 {
         risk_level=risk_level,
         confidence_rating=confidence_rating,
         score_rationale=score_rationale
-        
+
 )
 
 
