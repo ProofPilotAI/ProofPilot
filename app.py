@@ -11015,6 +11015,10 @@ html[data-theme="light"] .dashboard-mobile-avatar-initial {
                             <div class="dropdown-username">{{ session.get("username", "User") }}</div>
                             <div class="dropdown-divider"></div>
 
+                            <a href="/profile" class="profile-link">My Profile</a>
+                            <a href="/settings" class="profile-link">Account Settings</a>
+                            <a href="/logout" class="logout-link">Logout</a>
+
                         </div>
                     </details>
                 </div>
