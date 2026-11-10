@@ -5131,6 +5131,7 @@ def insights():
 
                     response = client.chat.completions.create(
                         model="gpt-5.4-mini",
+                        response_format={"type": "json_object"},
                         messages=[
                             {
                                 "role": "system",
@@ -5144,12 +5145,20 @@ def insights():
                                     "Clearly distinguish observed evidence from possible interpretations. "
                                     "If information is insufficient, say so. "
                                     "Use clear headings and specific examples. "
-                                    "Return ONLY valid JSON with these exact keys: "
-                                    "patterns, opportunities, risks, report. "
-                                    "The first three values must be arrays of concise strings. "
-                                    "The report value must be a detailed text report. "
+                                    "Return ONLY one valid JSON object with exactly these keys: "
+                                    "overall_patterns, recurring_strengths, recurring_weaknesses, "
+                                    "common_risks, quality_score_trends, recommendations, "
+                                    "limitations, report. "
+                                    "Every value except report must be an array of concise strings. "
+                                    "The report value must be a readable Markdown text report, "
+                                    "not another JSON object. "
+                                    "Use clear section headings in the report. "
+                                    "Do not include Markdown code fences around the JSON. "
+                                    "Do not omit commas, quotation marks, or closing brackets. "
+                                    "Do not truncate the response. "
                                     "Base every finding only on the supplied decisions. "
-                                    "If evidence is insufficient, clearly say so."
+                                    "If evidence is insufficient, return an empty array for that "
+                                    "category and explain the limitation in limitations and report."
                                 )
                             },
                             {
@@ -5190,32 +5199,61 @@ def insights():
                             insight_data = None
 
                         if isinstance(insight_data, dict):
-                            live_patterns = insight_data.get("patterns", [])
-                            live_opportunities = insight_data.get("opportunities", [])
-                            live_risks = insight_data.get("risks", [])
+                            def insight_list(key):
+                                value = insight_data.get(key, [])
+                                if not isinstance(value, list):
+                                    return []
+                                return [
+                                    str(item).strip()
+                                    for item in value
+                                    if isinstance(item, (str, int, float))
+                                    and str(item).strip()
+                                ]
 
-                            if not isinstance(live_patterns, list):
-                                live_patterns = []
-                            if not isinstance(live_opportunities, list):
-                                live_opportunities = []
-                            if not isinstance(live_risks, list):
-                                live_risks = []
+                            patterns = insight_list("overall_patterns")
+                            strengths = insight_list("recurring_strengths")
+                            weaknesses = insight_list("recurring_weaknesses")
+                            common_risks = insight_list("common_risks")
+                            score_trends = insight_list("quality_score_trends")
+                            recommendations = insight_list("recommendations")
+                            limitations = insight_list("limitations")
 
-                            report = (
-                                insight_data.get("report")
-                                or insight_data.get("detailed_report")
-                                or insight_data.get("analysis")
-                                or insight_data.get("summary")
-                                or ""
-                            )
+                            live_patterns = patterns + strengths
+                            live_opportunities = weaknesses + recommendations
+                            live_risks = common_risks + limitations
+
+                            report_parts = []
+
+                            report_sections = [
+                                ("Overall Patterns", patterns),
+                                ("Recurring Strengths", strengths),
+                                ("Recurring Weaknesses", weaknesses),
+                                ("Common Risks", common_risks),
+                                ("Quality Score Trends", score_trends),
+                                ("Practical Recommendations", recommendations),
+                                ("Analysis Limitations", limitations),
+                            ]
+
+                            for heading, items in report_sections:
+                                if items:
+                                    report_parts.append(
+                                        "## " + heading + "\n\n"
+                                        + "\n".join("- " + item for item in items)
+                                    )
+
+                            detailed_report = insight_data.get("report", "")
+                            if isinstance(detailed_report, str) and detailed_report.strip():
+                                report_parts.append(detailed_report.strip())
+
+                            report = "\n\n".join(report_parts)
 
                             if not report:
-                                report = clean_response
+                                error = "The AI returned an incomplete report. Please try again."
                         else:
-                            report = clean_response
-
-                        if not report:
-                            error = "The AI returned an incomplete report. Please try again."
+                            error = (
+                                "The AI returned an invalid Insights response. "
+                                "Please generate the report again."
+                            )
 
             except Exception as e:
                 print("AI INSIGHTS ERROR:", repr(e))
