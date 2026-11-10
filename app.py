@@ -689,7 +689,51 @@ def register():
                     .brand { margin-bottom:18px; }
                     .brand-name { font-size:22px; }
                 }
-            </style>
+
+/* AI Insights stronger Light Mode correction */
+html[data-theme="light"] .live-insight-panel {
+    background: #ffffff !important;
+    color: #222222 !important;
+    border: 1px solid #dcdcdc !important;
+    box-shadow: 0 4px 16px rgba(0,0,0,.07) !important;
+}
+html[data-theme="light"] .live-insight-panel p,
+html[data-theme="light"] .live-insight-panel li,
+html[data-theme="light"] .live-insight-panel ul {
+    color: #333333 !important;
+}
+html[data-theme="light"] .live-insight-panel h2 {
+    color: #111111 !important;
+}
+html[data-theme="light"] .live-insight-panel .visual-stage {
+    background-color: #f1f5f9 !important;
+    border: 1px solid #cbd5e1 !important;
+    opacity: 1 !important;
+}
+html[data-theme="light"] .patterns .visual-stage {
+    background-image:
+        linear-gradient(rgba(13,148,136,.16) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(13,148,136,.16) 1px, transparent 1px) !important;
+}
+html[data-theme="light"] .opportunities .visual-stage {
+    background: radial-gradient(circle, #fef3c7, #fff7ed) !important;
+}
+html[data-theme="light"] .risks .visual-stage {
+    background: linear-gradient(135deg, #fee2e2, #f8fafc) !important;
+}
+html[data-theme="light"] .report {
+    background: #ffffff !important;
+    color: #222222 !important;
+    border: 1px solid #e5e5e5 !important;
+}
+html[data-theme="light"] .report * {
+    color: #333333 !important;
+}
+html[data-theme="light"] .live-insight-empty {
+    color: #555555 !important;
+}
+
+</style>
         </head>
         <body>
             <div class="box">
@@ -2028,6 +2072,169 @@ html[data-theme="light"] textarea {
 }
 html[data-theme="light"] a { color: #0f766e; }
 
+
+/* =========================================
+   PROOFPILOT CLEAN WHITE LIGHT MODE
+   ========================================= */
+
+html[data-theme="light"],
+html[data-theme="light"] body {
+    background: #ffffff !important;
+    color: #171717 !important;
+}
+
+/* Main application surfaces */
+html[data-theme="light"] main,
+html[data-theme="light"] .main-content,
+html[data-theme="light"] .container,
+html[data-theme="light"] .content {
+    background: #ffffff !important;
+    color: #171717 !important;
+}
+
+/* Sidebar and navigation */
+html[data-theme="light"] .sidebar {
+    background: #ffffff !important;
+    border-right-color: #e5e5e5 !important;
+    box-shadow: none !important;
+}
+
+html[data-theme="light"] .sidebar a {
+    color: #404040 !important;
+}
+
+html[data-theme="light"] .sidebar a:hover,
+html[data-theme="light"] .sidebar a.active {
+    background: #f5f5f5 !important;
+    color: #171717 !important;
+}
+
+/* Headings */
+html[data-theme="light"] h1,
+html[data-theme="light"] h2,
+html[data-theme="light"] h3,
+html[data-theme="light"] h4,
+html[data-theme="light"] h5,
+html[data-theme="light"] h6,
+html[data-theme="light"] strong {
+    color: #171717 !important;
+}
+
+/* Normal text */
+html[data-theme="light"] p,
+html[data-theme="light"] li,
+html[data-theme="light"] label,
+html[data-theme="light"] .field-label,
+html[data-theme="light"] .field-value,
+html[data-theme="light"] .sorting-description {
+    color: #444444 !important;
+}
+
+/* Cards, panels and content containers */
+html[data-theme="light"] .card,
+html[data-theme="light"] .panel,
+html[data-theme="light"] .chart-card,
+html[data-theme="light"] .settings-card,
+html[data-theme="light"] .profile-container,
+html[data-theme="light"] .memory-stat-card,
+html[data-theme="light"] .memory-stat-panel,
+html[data-theme="light"] .memory-timeline-panel,
+html[data-theme="light"] .sorting-panel,
+html[data-theme="light"] .live-insight-panel,
+html[data-theme="light"] .decision-composer,
+html[data-theme="light"] .score-summary {
+    background: #ffffff !important;
+    color: #171717 !important;
+    border-color: #e5e5e5 !important;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04) !important;
+}
+
+/* Form controls */
+html[data-theme="light"] input,
+html[data-theme="light"] textarea,
+html[data-theme="light"] select {
+    background: #ffffff !important;
+    color: #171717 !important;
+    border-color: #d4d4d4 !important;
+}
+
+html[data-theme="light"] input::placeholder,
+html[data-theme="light"] textarea::placeholder {
+    color: #888888 !important;
+}
+
+/* Small controls */
+html[data-theme="light"] .theme-toggle,
+html[data-theme="light"] .sidebar-toggle,
+html[data-theme="light"] .composer-icon-button,
+html[data-theme="light"] .composer-preview {
+    background: #ffffff !important;
+    color: #171717 !important;
+    border-color: #e5e5e5 !important;
+}
+
+/* Analysis and code surfaces */
+html[data-theme="light"] .analysis,
+html[data-theme="light"] .analysis p,
+html[data-theme="light"] .analysis li {
+    color: #333333 !important;
+}
+
+html[data-theme="light"] .analysis code,
+html[data-theme="light"] .analysis blockquote {
+    background: #f5f5f5 !important;
+    color: #222222 !important;
+}
+
+/* Mobile dashboard */
+html[data-theme="light"] .dashboard-mobile-header {
+    background: #ffffff !important;
+    border-bottom-color: #e5e5e5 !important;
+}
+
+html[data-theme="light"] .dashboard-mobile-avatar-initial {
+    background: #f5f5f5 !important;
+    color: #171717 !important;
+    border-color: #e5e5e5 !important;
+}
+
+
+/* AI Insights Light Mode readability */
+html[data-theme="light"] .report,
+html[data-theme="light"] .report * {
+    color: #262626 !important;
+}
+html[data-theme="light"] .report {
+    background: #ffffff !important;
+    border-color: #e5e5e5 !important;
+}
+html[data-theme="light"] .live-insight-panel {
+    background: #ffffff !important;
+    color: #171717 !important;
+}
+html[data-theme="light"] .live-insight-panel h2 {
+    color: #171717 !important;
+}
+html[data-theme="light"] .live-insight-panel ul,
+html[data-theme="light"] .live-insight-panel li {
+    color: #404040 !important;
+}
+html[data-theme="light"] .live-insight-empty {
+    color: #666666 !important;
+}
+html[data-theme="light"] .live-insight-panel .visual-stage {
+    border-color: #cbd5e1 !important;
+    opacity: 1 !important;
+}
+html[data-theme="light"] .patterns .visual-stage {
+    background-color: #f0fdfa !important;
+}
+html[data-theme="light"] .opportunities .visual-stage {
+    background: radial-gradient(circle, #fef3c7, #fff7ed) !important;
+}
+html[data-theme="light"] .risks .visual-stage {
+    background: linear-gradient(135deg, #fff1f2, #f8fafc) !important;
+}
 </style>
     </head>
     <body>
@@ -2644,6 +2851,132 @@ html[data-theme="light"] textarea {
     border-color: #cbd5e1 !important;
 }
 html[data-theme="light"] a { color: #0f766e; }
+
+
+/* =========================================
+   PROOFPILOT CLEAN WHITE LIGHT MODE
+   ========================================= */
+
+html[data-theme="light"],
+html[data-theme="light"] body {
+    background: #ffffff !important;
+    color: #171717 !important;
+}
+
+/* Main application surfaces */
+html[data-theme="light"] main,
+html[data-theme="light"] .main-content,
+html[data-theme="light"] .container,
+html[data-theme="light"] .content {
+    background: #ffffff !important;
+    color: #171717 !important;
+}
+
+/* Sidebar and navigation */
+html[data-theme="light"] .sidebar {
+    background: #ffffff !important;
+    border-right-color: #e5e5e5 !important;
+    box-shadow: none !important;
+}
+
+html[data-theme="light"] .sidebar a {
+    color: #404040 !important;
+}
+
+html[data-theme="light"] .sidebar a:hover,
+html[data-theme="light"] .sidebar a.active {
+    background: #f5f5f5 !important;
+    color: #171717 !important;
+}
+
+/* Headings */
+html[data-theme="light"] h1,
+html[data-theme="light"] h2,
+html[data-theme="light"] h3,
+html[data-theme="light"] h4,
+html[data-theme="light"] h5,
+html[data-theme="light"] h6,
+html[data-theme="light"] strong {
+    color: #171717 !important;
+}
+
+/* Normal text */
+html[data-theme="light"] p,
+html[data-theme="light"] li,
+html[data-theme="light"] label,
+html[data-theme="light"] .field-label,
+html[data-theme="light"] .field-value,
+html[data-theme="light"] .sorting-description {
+    color: #444444 !important;
+}
+
+/* Cards, panels and content containers */
+html[data-theme="light"] .card,
+html[data-theme="light"] .panel,
+html[data-theme="light"] .chart-card,
+html[data-theme="light"] .settings-card,
+html[data-theme="light"] .profile-container,
+html[data-theme="light"] .memory-stat-card,
+html[data-theme="light"] .memory-stat-panel,
+html[data-theme="light"] .memory-timeline-panel,
+html[data-theme="light"] .sorting-panel,
+html[data-theme="light"] .live-insight-panel,
+html[data-theme="light"] .decision-composer,
+html[data-theme="light"] .score-summary {
+    background: #ffffff !important;
+    color: #171717 !important;
+    border-color: #e5e5e5 !important;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04) !important;
+}
+
+/* Form controls */
+html[data-theme="light"] input,
+html[data-theme="light"] textarea,
+html[data-theme="light"] select {
+    background: #ffffff !important;
+    color: #171717 !important;
+    border-color: #d4d4d4 !important;
+}
+
+html[data-theme="light"] input::placeholder,
+html[data-theme="light"] textarea::placeholder {
+    color: #888888 !important;
+}
+
+/* Small controls */
+html[data-theme="light"] .theme-toggle,
+html[data-theme="light"] .sidebar-toggle,
+html[data-theme="light"] .composer-icon-button,
+html[data-theme="light"] .composer-preview {
+    background: #ffffff !important;
+    color: #171717 !important;
+    border-color: #e5e5e5 !important;
+}
+
+/* Analysis and code surfaces */
+html[data-theme="light"] .analysis,
+html[data-theme="light"] .analysis p,
+html[data-theme="light"] .analysis li {
+    color: #333333 !important;
+}
+
+html[data-theme="light"] .analysis code,
+html[data-theme="light"] .analysis blockquote {
+    background: #f5f5f5 !important;
+    color: #222222 !important;
+}
+
+/* Mobile dashboard */
+html[data-theme="light"] .dashboard-mobile-header {
+    background: #ffffff !important;
+    border-bottom-color: #e5e5e5 !important;
+}
+
+html[data-theme="light"] .dashboard-mobile-avatar-initial {
+    background: #f5f5f5 !important;
+    color: #171717 !important;
+    border-color: #e5e5e5 !important;
+}
 
 </style>
     </head>
@@ -3267,6 +3600,132 @@ html[data-theme="light"] textarea {
     border-color: #cbd5e1 !important;
 }
 html[data-theme="light"] a { color: #0f766e; }
+
+
+/* =========================================
+   PROOFPILOT CLEAN WHITE LIGHT MODE
+   ========================================= */
+
+html[data-theme="light"],
+html[data-theme="light"] body {
+    background: #ffffff !important;
+    color: #171717 !important;
+}
+
+/* Main application surfaces */
+html[data-theme="light"] main,
+html[data-theme="light"] .main-content,
+html[data-theme="light"] .container,
+html[data-theme="light"] .content {
+    background: #ffffff !important;
+    color: #171717 !important;
+}
+
+/* Sidebar and navigation */
+html[data-theme="light"] .sidebar {
+    background: #ffffff !important;
+    border-right-color: #e5e5e5 !important;
+    box-shadow: none !important;
+}
+
+html[data-theme="light"] .sidebar a {
+    color: #404040 !important;
+}
+
+html[data-theme="light"] .sidebar a:hover,
+html[data-theme="light"] .sidebar a.active {
+    background: #f5f5f5 !important;
+    color: #171717 !important;
+}
+
+/* Headings */
+html[data-theme="light"] h1,
+html[data-theme="light"] h2,
+html[data-theme="light"] h3,
+html[data-theme="light"] h4,
+html[data-theme="light"] h5,
+html[data-theme="light"] h6,
+html[data-theme="light"] strong {
+    color: #171717 !important;
+}
+
+/* Normal text */
+html[data-theme="light"] p,
+html[data-theme="light"] li,
+html[data-theme="light"] label,
+html[data-theme="light"] .field-label,
+html[data-theme="light"] .field-value,
+html[data-theme="light"] .sorting-description {
+    color: #444444 !important;
+}
+
+/* Cards, panels and content containers */
+html[data-theme="light"] .card,
+html[data-theme="light"] .panel,
+html[data-theme="light"] .chart-card,
+html[data-theme="light"] .settings-card,
+html[data-theme="light"] .profile-container,
+html[data-theme="light"] .memory-stat-card,
+html[data-theme="light"] .memory-stat-panel,
+html[data-theme="light"] .memory-timeline-panel,
+html[data-theme="light"] .sorting-panel,
+html[data-theme="light"] .live-insight-panel,
+html[data-theme="light"] .decision-composer,
+html[data-theme="light"] .score-summary {
+    background: #ffffff !important;
+    color: #171717 !important;
+    border-color: #e5e5e5 !important;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04) !important;
+}
+
+/* Form controls */
+html[data-theme="light"] input,
+html[data-theme="light"] textarea,
+html[data-theme="light"] select {
+    background: #ffffff !important;
+    color: #171717 !important;
+    border-color: #d4d4d4 !important;
+}
+
+html[data-theme="light"] input::placeholder,
+html[data-theme="light"] textarea::placeholder {
+    color: #888888 !important;
+}
+
+/* Small controls */
+html[data-theme="light"] .theme-toggle,
+html[data-theme="light"] .sidebar-toggle,
+html[data-theme="light"] .composer-icon-button,
+html[data-theme="light"] .composer-preview {
+    background: #ffffff !important;
+    color: #171717 !important;
+    border-color: #e5e5e5 !important;
+}
+
+/* Analysis and code surfaces */
+html[data-theme="light"] .analysis,
+html[data-theme="light"] .analysis p,
+html[data-theme="light"] .analysis li {
+    color: #333333 !important;
+}
+
+html[data-theme="light"] .analysis code,
+html[data-theme="light"] .analysis blockquote {
+    background: #f5f5f5 !important;
+    color: #222222 !important;
+}
+
+/* Mobile dashboard */
+html[data-theme="light"] .dashboard-mobile-header {
+    background: #ffffff !important;
+    border-bottom-color: #e5e5e5 !important;
+}
+
+html[data-theme="light"] .dashboard-mobile-avatar-initial {
+    background: #f5f5f5 !important;
+    color: #171717 !important;
+    border-color: #e5e5e5 !important;
+}
 
 </style>
         </head>
@@ -3980,6 +4439,132 @@ html[data-theme="light"] .chart-card h2 {
 
 html[data-theme="light"] .bar-track {
     background: #e2e8f0 !important;
+}
+
+
+/* =========================================
+   PROOFPILOT CLEAN WHITE LIGHT MODE
+   ========================================= */
+
+html[data-theme="light"],
+html[data-theme="light"] body {
+    background: #ffffff !important;
+    color: #171717 !important;
+}
+
+/* Main application surfaces */
+html[data-theme="light"] main,
+html[data-theme="light"] .main-content,
+html[data-theme="light"] .container,
+html[data-theme="light"] .content {
+    background: #ffffff !important;
+    color: #171717 !important;
+}
+
+/* Sidebar and navigation */
+html[data-theme="light"] .sidebar {
+    background: #ffffff !important;
+    border-right-color: #e5e5e5 !important;
+    box-shadow: none !important;
+}
+
+html[data-theme="light"] .sidebar a {
+    color: #404040 !important;
+}
+
+html[data-theme="light"] .sidebar a:hover,
+html[data-theme="light"] .sidebar a.active {
+    background: #f5f5f5 !important;
+    color: #171717 !important;
+}
+
+/* Headings */
+html[data-theme="light"] h1,
+html[data-theme="light"] h2,
+html[data-theme="light"] h3,
+html[data-theme="light"] h4,
+html[data-theme="light"] h5,
+html[data-theme="light"] h6,
+html[data-theme="light"] strong {
+    color: #171717 !important;
+}
+
+/* Normal text */
+html[data-theme="light"] p,
+html[data-theme="light"] li,
+html[data-theme="light"] label,
+html[data-theme="light"] .field-label,
+html[data-theme="light"] .field-value,
+html[data-theme="light"] .sorting-description {
+    color: #444444 !important;
+}
+
+/* Cards, panels and content containers */
+html[data-theme="light"] .card,
+html[data-theme="light"] .panel,
+html[data-theme="light"] .chart-card,
+html[data-theme="light"] .settings-card,
+html[data-theme="light"] .profile-container,
+html[data-theme="light"] .memory-stat-card,
+html[data-theme="light"] .memory-stat-panel,
+html[data-theme="light"] .memory-timeline-panel,
+html[data-theme="light"] .sorting-panel,
+html[data-theme="light"] .live-insight-panel,
+html[data-theme="light"] .decision-composer,
+html[data-theme="light"] .score-summary {
+    background: #ffffff !important;
+    color: #171717 !important;
+    border-color: #e5e5e5 !important;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04) !important;
+}
+
+/* Form controls */
+html[data-theme="light"] input,
+html[data-theme="light"] textarea,
+html[data-theme="light"] select {
+    background: #ffffff !important;
+    color: #171717 !important;
+    border-color: #d4d4d4 !important;
+}
+
+html[data-theme="light"] input::placeholder,
+html[data-theme="light"] textarea::placeholder {
+    color: #888888 !important;
+}
+
+/* Small controls */
+html[data-theme="light"] .theme-toggle,
+html[data-theme="light"] .sidebar-toggle,
+html[data-theme="light"] .composer-icon-button,
+html[data-theme="light"] .composer-preview {
+    background: #ffffff !important;
+    color: #171717 !important;
+    border-color: #e5e5e5 !important;
+}
+
+/* Analysis and code surfaces */
+html[data-theme="light"] .analysis,
+html[data-theme="light"] .analysis p,
+html[data-theme="light"] .analysis li {
+    color: #333333 !important;
+}
+
+html[data-theme="light"] .analysis code,
+html[data-theme="light"] .analysis blockquote {
+    background: #f5f5f5 !important;
+    color: #222222 !important;
+}
+
+/* Mobile dashboard */
+html[data-theme="light"] .dashboard-mobile-header {
+    background: #ffffff !important;
+    border-bottom-color: #e5e5e5 !important;
+}
+
+html[data-theme="light"] .dashboard-mobile-avatar-initial {
+    background: #f5f5f5 !important;
+    color: #171717 !important;
+    border-color: #e5e5e5 !important;
 }
 
 </style>
@@ -5837,6 +6422,132 @@ html[data-theme="light"] textarea {
 }
 html[data-theme="light"] a { color: #0f766e; }
 
+
+/* =========================================
+   PROOFPILOT CLEAN WHITE LIGHT MODE
+   ========================================= */
+
+html[data-theme="light"],
+html[data-theme="light"] body {
+    background: #ffffff !important;
+    color: #171717 !important;
+}
+
+/* Main application surfaces */
+html[data-theme="light"] main,
+html[data-theme="light"] .main-content,
+html[data-theme="light"] .container,
+html[data-theme="light"] .content {
+    background: #ffffff !important;
+    color: #171717 !important;
+}
+
+/* Sidebar and navigation */
+html[data-theme="light"] .sidebar {
+    background: #ffffff !important;
+    border-right-color: #e5e5e5 !important;
+    box-shadow: none !important;
+}
+
+html[data-theme="light"] .sidebar a {
+    color: #404040 !important;
+}
+
+html[data-theme="light"] .sidebar a:hover,
+html[data-theme="light"] .sidebar a.active {
+    background: #f5f5f5 !important;
+    color: #171717 !important;
+}
+
+/* Headings */
+html[data-theme="light"] h1,
+html[data-theme="light"] h2,
+html[data-theme="light"] h3,
+html[data-theme="light"] h4,
+html[data-theme="light"] h5,
+html[data-theme="light"] h6,
+html[data-theme="light"] strong {
+    color: #171717 !important;
+}
+
+/* Normal text */
+html[data-theme="light"] p,
+html[data-theme="light"] li,
+html[data-theme="light"] label,
+html[data-theme="light"] .field-label,
+html[data-theme="light"] .field-value,
+html[data-theme="light"] .sorting-description {
+    color: #444444 !important;
+}
+
+/* Cards, panels and content containers */
+html[data-theme="light"] .card,
+html[data-theme="light"] .panel,
+html[data-theme="light"] .chart-card,
+html[data-theme="light"] .settings-card,
+html[data-theme="light"] .profile-container,
+html[data-theme="light"] .memory-stat-card,
+html[data-theme="light"] .memory-stat-panel,
+html[data-theme="light"] .memory-timeline-panel,
+html[data-theme="light"] .sorting-panel,
+html[data-theme="light"] .live-insight-panel,
+html[data-theme="light"] .decision-composer,
+html[data-theme="light"] .score-summary {
+    background: #ffffff !important;
+    color: #171717 !important;
+    border-color: #e5e5e5 !important;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04) !important;
+}
+
+/* Form controls */
+html[data-theme="light"] input,
+html[data-theme="light"] textarea,
+html[data-theme="light"] select {
+    background: #ffffff !important;
+    color: #171717 !important;
+    border-color: #d4d4d4 !important;
+}
+
+html[data-theme="light"] input::placeholder,
+html[data-theme="light"] textarea::placeholder {
+    color: #888888 !important;
+}
+
+/* Small controls */
+html[data-theme="light"] .theme-toggle,
+html[data-theme="light"] .sidebar-toggle,
+html[data-theme="light"] .composer-icon-button,
+html[data-theme="light"] .composer-preview {
+    background: #ffffff !important;
+    color: #171717 !important;
+    border-color: #e5e5e5 !important;
+}
+
+/* Analysis and code surfaces */
+html[data-theme="light"] .analysis,
+html[data-theme="light"] .analysis p,
+html[data-theme="light"] .analysis li {
+    color: #333333 !important;
+}
+
+html[data-theme="light"] .analysis code,
+html[data-theme="light"] .analysis blockquote {
+    background: #f5f5f5 !important;
+    color: #222222 !important;
+}
+
+/* Mobile dashboard */
+html[data-theme="light"] .dashboard-mobile-header {
+    background: #ffffff !important;
+    border-bottom-color: #e5e5e5 !important;
+}
+
+html[data-theme="light"] .dashboard-mobile-avatar-initial {
+    background: #f5f5f5 !important;
+    color: #171717 !important;
+    border-color: #e5e5e5 !important;
+}
+
 </style>
         </head>
         <body>
@@ -6200,7 +6911,56 @@ html[data-theme="light"] a { color: #0f766e; }
                             animation: none !important;
                         }
                     }
-                </style>
+
+    /* AI INSIGHTS LIGHT VISUAL CONTRAST FIX */
+    html[data-theme="light"] .live-insight-panel .visual-stage {
+        background-color: #f1f5f9 !important;
+        border: 1px solid #cbd5e1 !important;
+        opacity: 1 !important;
+    }
+    html[data-theme="light"] .patterns .visual-stage {
+        background-color: #ecfdf5 !important;
+        background-image:
+            linear-gradient(rgba(13,148,136,.18) 1px, transparent 1px),
+            linear-gradient(90deg, rgba(13,148,136,.18) 1px, transparent 1px) !important;
+        background-size: 22px 22px !important;
+    }
+    html[data-theme="light"] .opportunities .visual-stage {
+        background: radial-gradient(circle, #fef3c7, #fff7ed) !important;
+    }
+    html[data-theme="light"] .risks .visual-stage {
+        background: repeating-linear-gradient(
+            0deg, rgba(220,38,38,.08) 0px, rgba(220,38,38,.08) 1px,
+            transparent 1px, transparent 12px
+        ), #fff1f2 !important;
+    }
+    html[data-theme="light"] .patterns .scan-line,
+    html[data-theme="light"] .patterns .signal {
+        background: #0f766e !important;
+        box-shadow: 0 0 12px rgba(15,118,110,.8) !important;
+    }
+    html[data-theme="light"] .opportunities .radar {
+        border-color: #b45309 !important;
+        background-color: rgba(255,255,255,.35) !important;
+        box-shadow: 0 0 22px rgba(180,83,9,.25) !important;
+    }
+    html[data-theme="light"] .opportunities .radar-point {
+        background: #b45309 !important;
+        box-shadow: 0 0 10px rgba(180,83,9,.7) !important;
+    }
+    html[data-theme="light"] .risks .risk-wave {
+        border-color: #dc2626 !important;
+        box-shadow: 0 0 12px rgba(220,38,38,.35) !important;
+    }
+    html[data-theme="light"] .risks .risk-core {
+        color: #b91c1c !important;
+        text-shadow: 0 0 12px rgba(220,38,38,.3) !important;
+    }
+    html[data-theme="light"] .live-insight-panel[data-findings="0"] .visual-stage {
+        opacity: 1 !important;
+    }
+
+</style>
 
                 <div class="live-insights-grid">
                     <section class="live-insight-panel patterns" data-findings="{{ live_patterns|length }}">
@@ -7958,6 +8718,132 @@ html[data-theme="light"] textarea {
 }
 html[data-theme="light"] a { color: #0f766e; }
 
+
+/* =========================================
+   PROOFPILOT CLEAN WHITE LIGHT MODE
+   ========================================= */
+
+html[data-theme="light"],
+html[data-theme="light"] body {
+    background: #ffffff !important;
+    color: #171717 !important;
+}
+
+/* Main application surfaces */
+html[data-theme="light"] main,
+html[data-theme="light"] .main-content,
+html[data-theme="light"] .container,
+html[data-theme="light"] .content {
+    background: #ffffff !important;
+    color: #171717 !important;
+}
+
+/* Sidebar and navigation */
+html[data-theme="light"] .sidebar {
+    background: #ffffff !important;
+    border-right-color: #e5e5e5 !important;
+    box-shadow: none !important;
+}
+
+html[data-theme="light"] .sidebar a {
+    color: #404040 !important;
+}
+
+html[data-theme="light"] .sidebar a:hover,
+html[data-theme="light"] .sidebar a.active {
+    background: #f5f5f5 !important;
+    color: #171717 !important;
+}
+
+/* Headings */
+html[data-theme="light"] h1,
+html[data-theme="light"] h2,
+html[data-theme="light"] h3,
+html[data-theme="light"] h4,
+html[data-theme="light"] h5,
+html[data-theme="light"] h6,
+html[data-theme="light"] strong {
+    color: #171717 !important;
+}
+
+/* Normal text */
+html[data-theme="light"] p,
+html[data-theme="light"] li,
+html[data-theme="light"] label,
+html[data-theme="light"] .field-label,
+html[data-theme="light"] .field-value,
+html[data-theme="light"] .sorting-description {
+    color: #444444 !important;
+}
+
+/* Cards, panels and content containers */
+html[data-theme="light"] .card,
+html[data-theme="light"] .panel,
+html[data-theme="light"] .chart-card,
+html[data-theme="light"] .settings-card,
+html[data-theme="light"] .profile-container,
+html[data-theme="light"] .memory-stat-card,
+html[data-theme="light"] .memory-stat-panel,
+html[data-theme="light"] .memory-timeline-panel,
+html[data-theme="light"] .sorting-panel,
+html[data-theme="light"] .live-insight-panel,
+html[data-theme="light"] .decision-composer,
+html[data-theme="light"] .score-summary {
+    background: #ffffff !important;
+    color: #171717 !important;
+    border-color: #e5e5e5 !important;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04) !important;
+}
+
+/* Form controls */
+html[data-theme="light"] input,
+html[data-theme="light"] textarea,
+html[data-theme="light"] select {
+    background: #ffffff !important;
+    color: #171717 !important;
+    border-color: #d4d4d4 !important;
+}
+
+html[data-theme="light"] input::placeholder,
+html[data-theme="light"] textarea::placeholder {
+    color: #888888 !important;
+}
+
+/* Small controls */
+html[data-theme="light"] .theme-toggle,
+html[data-theme="light"] .sidebar-toggle,
+html[data-theme="light"] .composer-icon-button,
+html[data-theme="light"] .composer-preview {
+    background: #ffffff !important;
+    color: #171717 !important;
+    border-color: #e5e5e5 !important;
+}
+
+/* Analysis and code surfaces */
+html[data-theme="light"] .analysis,
+html[data-theme="light"] .analysis p,
+html[data-theme="light"] .analysis li {
+    color: #333333 !important;
+}
+
+html[data-theme="light"] .analysis code,
+html[data-theme="light"] .analysis blockquote {
+    background: #f5f5f5 !important;
+    color: #222222 !important;
+}
+
+/* Mobile dashboard */
+html[data-theme="light"] .dashboard-mobile-header {
+    background: #ffffff !important;
+    border-bottom-color: #e5e5e5 !important;
+}
+
+html[data-theme="light"] .dashboard-mobile-avatar-initial {
+    background: #f5f5f5 !important;
+    color: #171717 !important;
+    border-color: #e5e5e5 !important;
+}
+
 </style>
         </head>
         <body>
@@ -9517,6 +10403,132 @@ html[data-theme="light"] .score-summary h3 {
     .composer-send-button {
         flex: 1 1 100% !important;
     }
+}
+
+
+/* =========================================
+   PROOFPILOT CLEAN WHITE LIGHT MODE
+   ========================================= */
+
+html[data-theme="light"],
+html[data-theme="light"] body {
+    background: #ffffff !important;
+    color: #171717 !important;
+}
+
+/* Main application surfaces */
+html[data-theme="light"] main,
+html[data-theme="light"] .main-content,
+html[data-theme="light"] .container,
+html[data-theme="light"] .content {
+    background: #ffffff !important;
+    color: #171717 !important;
+}
+
+/* Sidebar and navigation */
+html[data-theme="light"] .sidebar {
+    background: #ffffff !important;
+    border-right-color: #e5e5e5 !important;
+    box-shadow: none !important;
+}
+
+html[data-theme="light"] .sidebar a {
+    color: #404040 !important;
+}
+
+html[data-theme="light"] .sidebar a:hover,
+html[data-theme="light"] .sidebar a.active {
+    background: #f5f5f5 !important;
+    color: #171717 !important;
+}
+
+/* Headings */
+html[data-theme="light"] h1,
+html[data-theme="light"] h2,
+html[data-theme="light"] h3,
+html[data-theme="light"] h4,
+html[data-theme="light"] h5,
+html[data-theme="light"] h6,
+html[data-theme="light"] strong {
+    color: #171717 !important;
+}
+
+/* Normal text */
+html[data-theme="light"] p,
+html[data-theme="light"] li,
+html[data-theme="light"] label,
+html[data-theme="light"] .field-label,
+html[data-theme="light"] .field-value,
+html[data-theme="light"] .sorting-description {
+    color: #444444 !important;
+}
+
+/* Cards, panels and content containers */
+html[data-theme="light"] .card,
+html[data-theme="light"] .panel,
+html[data-theme="light"] .chart-card,
+html[data-theme="light"] .settings-card,
+html[data-theme="light"] .profile-container,
+html[data-theme="light"] .memory-stat-card,
+html[data-theme="light"] .memory-stat-panel,
+html[data-theme="light"] .memory-timeline-panel,
+html[data-theme="light"] .sorting-panel,
+html[data-theme="light"] .live-insight-panel,
+html[data-theme="light"] .decision-composer,
+html[data-theme="light"] .score-summary {
+    background: #ffffff !important;
+    color: #171717 !important;
+    border-color: #e5e5e5 !important;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04) !important;
+}
+
+/* Form controls */
+html[data-theme="light"] input,
+html[data-theme="light"] textarea,
+html[data-theme="light"] select {
+    background: #ffffff !important;
+    color: #171717 !important;
+    border-color: #d4d4d4 !important;
+}
+
+html[data-theme="light"] input::placeholder,
+html[data-theme="light"] textarea::placeholder {
+    color: #888888 !important;
+}
+
+/* Small controls */
+html[data-theme="light"] .theme-toggle,
+html[data-theme="light"] .sidebar-toggle,
+html[data-theme="light"] .composer-icon-button,
+html[data-theme="light"] .composer-preview {
+    background: #ffffff !important;
+    color: #171717 !important;
+    border-color: #e5e5e5 !important;
+}
+
+/* Analysis and code surfaces */
+html[data-theme="light"] .analysis,
+html[data-theme="light"] .analysis p,
+html[data-theme="light"] .analysis li {
+    color: #333333 !important;
+}
+
+html[data-theme="light"] .analysis code,
+html[data-theme="light"] .analysis blockquote {
+    background: #f5f5f5 !important;
+    color: #222222 !important;
+}
+
+/* Mobile dashboard */
+html[data-theme="light"] .dashboard-mobile-header {
+    background: #ffffff !important;
+    border-bottom-color: #e5e5e5 !important;
+}
+
+html[data-theme="light"] .dashboard-mobile-avatar-initial {
+    background: #f5f5f5 !important;
+    color: #171717 !important;
+    border-color: #e5e5e5 !important;
 }
 
 </style>
