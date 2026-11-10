@@ -10286,6 +10286,54 @@ html[data-theme="light"] .score-summary h3 {
     color: #0f766e !important;
 }
 
+/* DECISION REPORT: COMPLETE LIGHT MODE */
+html[data-theme="light"] .report {
+    background: #ffffff !important;
+    background-color: #ffffff !important;
+    color: #334155 !important;
+    border-color: #e2e8f0 !important;
+    box-shadow: 0 12px 32px rgba(15, 23, 42, .06) !important;
+}
+
+html[data-theme="light"] .report .analysis,
+html[data-theme="light"] .report .analysis p,
+html[data-theme="light"] .report .analysis li,
+html[data-theme="light"] .report .analysis strong {
+    color: #334155 !important;
+}
+
+html[data-theme="light"] .report .analysis h2,
+html[data-theme="light"] .report .analysis h3,
+html[data-theme="light"] .report .analysis h4 {
+    color: #0f766e !important;
+}
+
+html[data-theme="light"] .report .analysis blockquote,
+html[data-theme="light"] .report .analysis code {
+    background: #f1f5f9 !important;
+    color: #334155 !important;
+    border-color: #cbd5e1 !important;
+}
+
+html[data-theme="light"] .report .analysis li::marker {
+    color: #0f766e !important;
+}
+
+html[data-theme="light"] .report .analysis hr {
+    border-top-color: #e2e8f0 !important;
+}
+
+html[data-theme="light"] .report .score-summary {
+    background: #f8fafc !important;
+    color: #334155 !important;
+    border-color: #e2e8f0 !important;
+}
+
+html[data-theme="light"] .report .score-summary h3 {
+    color: #0f766e !important;
+}
+
+
 
 /* New Decision: compact mobile layout */
 @media (max-width: 650px) {
