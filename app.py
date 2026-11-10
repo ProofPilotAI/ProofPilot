@@ -6960,6 +6960,55 @@ html[data-theme="light"] .dashboard-mobile-avatar-initial {
         opacity: 1 !important;
     }
 
+    /* AI INSIGHTS GENERATION CARD AND REPORT: LIGHT MODE */
+    html[data-theme="light"] .card {
+        background: #ffffff !important;
+        background-image: none !important;
+        color: #334155 !important;
+        border: 1px solid #e2e8f0 !important;
+        box-shadow: 0 8px 24px rgba(15, 23, 42, .06) !important;
+    }
+
+    html[data-theme="light"] .card h2 {
+        color: #0f766e !important;
+    }
+
+    html[data-theme="light"] .card p {
+        color: #475569 !important;
+    }
+
+    html[data-theme="light"] .card button {
+        background: #0f766e !important;
+        color: #ffffff !important;
+        border: 1px solid #0f766e !important;
+    }
+
+    html[data-theme="light"] .card button:hover {
+        background: #115e59 !important;
+        border-color: #115e59 !important;
+    }
+
+    html[data-theme="light"] .card .report,
+    html[data-theme="light"] .report {
+        background: #ffffff !important;
+        background-image: none !important;
+        color: #334155 !important;
+        border: 1px solid #e2e8f0 !important;
+    }
+
+    html[data-theme="light"] .report *,
+    html[data-theme="light"] .report p,
+    html[data-theme="light"] .report li {
+        color: #334155 !important;
+    }
+
+    html[data-theme="light"] .report h1,
+    html[data-theme="light"] .report h2,
+    html[data-theme="light"] .report h3,
+    html[data-theme="light"] .report h4 {
+        color: #0f766e !important;
+    }
+
 </style>
 
                 <div class="live-insights-grid">
