@@ -3999,9 +3999,6 @@ html[data-theme="light"] .bar-track {
                         {{ session.get("username", "U")[:1]|upper }}
                     </span>
                 {% endif %}
-                <span class="dashboard-mobile-profile-name">
-                    {{ session.get("username", "User") }}
-                </span>
             </div>
         </header>
         <div class="sidebar-backdrop" id="sidebarBackdrop"></div>

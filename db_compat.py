@@ -30,7 +30,7 @@ if _USE_POSTGRES:
 
 
     def hybrid_row_factory(cursor):
-        columns = [column.name for column in cursor.description]
+        columns = [column.name for column in cursor.description] if cursor.description is not None else []
 
         def make_row(values):
             return HybridRow(columns, values)
