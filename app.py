@@ -9835,24 +9835,32 @@ body {
     top: 52px;
     right: 0;
     z-index: 1000;
-    width: 210px;
+    box-sizing: border-box;
+    width: 250px;
     padding: 16px;
     background: #142235;
-    border: 1px solid #294052;
-    border-radius: 12px;
-    box-shadow: 0 12px 28px rgba(0,0,0,.4);
+    border: 1px solid #3b536b;
+    border-radius: 14px;
+    box-shadow: 0 14px 32px rgba(0,0,0,.38);
 }
 
 .dropdown-label {
-    color: #94a3b8;
-    font-size: 10px;
-    letter-spacing: 1px;
+    display: block;
+    margin-bottom: 10px;
+    color: #5eead4;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 1.2px;
+    line-height: 1.5;
 }
 
 .dropdown-username {
-    margin-top: 6px;
-    color: #f8fafc;
-    font-weight: 700;
+    display: block;
+    margin-top: 0;
+    color: #ffffff;
+    font-size: 17px;
+    font-weight: 750;
+    line-height: 1.5;
     overflow-wrap: anywhere;
 }
 
@@ -10956,6 +10964,28 @@ html[data-theme="light"] .dashboard-mobile-avatar-initial {
     border-color: #e5e5e5 !important;
 }
 
+
+@media (max-width: 650px) {
+    .profile-menu { position: static !important; }
+    .profile-dropdown {
+        position: fixed !important;
+        top: 105px !important;
+        right: 12px !important;
+        left: auto !important;
+        width: min(250px, calc(100vw - 24px)) !important;
+        max-width: calc(100vw - 24px) !important;
+        box-sizing: border-box !important;
+        padding: 20px !important;
+        background: #142235 !important;
+        color: #ffffff !important;
+        border: 1px solid #3b536b !important;
+        border-radius: 14px !important;
+        box-shadow: 0 14px 32px rgba(0,0,0,.38) !important;
+        z-index: 99999 !important;
+    }
+    .profile-dropdown .dropdown-label { color: #5eead4 !important; }
+    .profile-dropdown .dropdown-username { color: #ffffff !important; }
+}
 </style>
 
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -11013,11 +11043,7 @@ html[data-theme="light"] .dashboard-mobile-avatar-initial {
                         <div class="profile-dropdown">
                             <div class="dropdown-label">SIGNED IN AS</div>
                             <div class="dropdown-username">{{ session.get("username", "User") }}</div>
-                            <div class="dropdown-divider"></div>
 
-                            <a href="/profile" class="profile-link">My Profile</a>
-                            <a href="/settings" class="profile-link">Account Settings</a>
-                            <a href="/logout" class="logout-link">Logout</a>
 
                         </div>
                     </details>
