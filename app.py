@@ -38,6 +38,21 @@ import json
 
 app = Flask(__name__)
 
+def avatar_gradient(user_id):
+    palettes = (
+        "linear-gradient(135deg, #0ea5e9, #6366f1)",
+        "linear-gradient(135deg, #8b5cf6, #ec4899)",
+        "linear-gradient(135deg, #14b8a6, #0ea5e9)",
+        "linear-gradient(135deg, #10b981, #06b6d4)",
+    )
+    try:
+        index = int(user_id or 0) % len(palettes)
+    except (TypeError, ValueError):
+        index = 0
+    return palettes[index]
+
+app.jinja_env.globals["avatar_gradient"] = avatar_gradient
+
 SECRET_KEY_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".flask_secret_key")
 
 if os.environ.get("FLASK_SECRET_KEY"):
@@ -2468,9 +2483,7 @@ html[data-theme="light"] .settings-container .back-link {
                             style="width:80px;height:80px;border-radius:50%;object-fit:cover;"
                         >
                     {% else %}
-                        <div style="width:80px;height:80px;border-radius:50%;background:#0284c7;color:white;display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:bold;">
-                            {{ user["username"][:1]|upper }}
-                        </div>
+                        <div style="width:80px;height:80px;border-radius:50%;background:{{ avatar_gradient(session.get('user_id')) }};display:flex;align-items:center;justify-content:center;"><svg viewBox="0 0 24 24" width="38" height="38" aria-hidden="true"><circle cx="12" cy="8" r="4" fill="white"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8" fill="white"/></svg></div>
                     {% endif %}
                     <div>
                         <strong>{{ user["username"] }}</strong>
@@ -3347,7 +3360,7 @@ html[data-theme="light"] .profile-container .field-label {
                         style="object-fit:cover;"
                     >
                 {% else %}
-                    <div class="avatar">{{ user["username"][:1]|upper }}</div>
+                    <div class="avatar" style="background: {{ avatar_gradient(session.get('user_id')) }};"><svg viewBox="0 0 24 24" width="38" height="38" aria-hidden="true"><circle cx="12" cy="8" r="4" fill="white"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8" fill="white"/></svg></div>
                 {% endif %}
                 <div class="username">{{ user["username"] }}</div>
             </div>
@@ -4908,9 +4921,7 @@ html[data-theme="light"] .dashboard-mobile-avatar-initial {
                     <img src="{{ url_for('profile_photo', filename=session['profile_photo']) }}"
                          alt="Profile photo" class="dashboard-mobile-avatar">
                 {% else %}
-                    <span class="dashboard-mobile-avatar dashboard-mobile-avatar-initial">
-                        {{ session.get("username", "U")[:1]|upper }}
-                    </span>
+                    <span class="dashboard-mobile-avatar" style="display:inline-flex;align-items:center;justify-content:center;background:{{ avatar_gradient(session.get('user_id')) }};border:1px solid rgba(255,255,255,.25);"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="8" r="4" fill="white"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8" fill="white"/></svg></span>
                 {% endif %}
             </div>
         </header>
@@ -11035,7 +11046,7 @@ html[data-theme="light"] .dashboard-mobile-avatar-initial {
                                     alt="Profile photo"
                                 >
                             {% else %}
-                                <span class="profile-avatar">{{ session.get("username", "U")[:1]|upper }}</span>
+                                <span class="profile-avatar" style="background:{{ avatar_gradient(session.get('user_id')) }};color:white;"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><circle cx="12" cy="8" r="4" fill="white"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8" fill="white"/></svg></span>
                             {% endif %}
                             <span class="profile-username">{{ session.get("username", "User") }}</span>
                             <span class="profile-arrow">&#9662;</span>
@@ -12090,3 +12101,5 @@ setInterval(() => {
 
 if __name__ == "__main__":
     app.run(debug=True)
+
+
