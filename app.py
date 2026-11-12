@@ -323,6 +323,16 @@ PROFILE_UPLOAD_FOLDER = os.path.join(
     os.path.dirname(os.path.abspath(__file__)),
     "profile_uploads"
 )
+
+def profile_photo_exists(filename, user_id):
+    if not filename or not user_id or os.path.basename(filename) != filename:
+        return False
+    if not filename.startswith(f"user_{user_id}_"):
+        return False
+    return os.path.isfile(os.path.join(PROFILE_UPLOAD_FOLDER, filename))
+
+
+app.jinja_env.globals["profile_photo_exists"] = profile_photo_exists
 ALLOWED_PROFILE_EXTENSIONS = {"png", "jpg", "jpeg", "webp"}
 MAX_PROFILE_PHOTO_SIZE = 2 * 1024 * 1024
 
@@ -2476,7 +2486,7 @@ html[data-theme="light"] .settings-container .back-link {
                 <h2>Profile Photo</h2>
 
                 <div style="display:flex; align-items:center; gap:18px; margin-bottom:20px;">
-                    {% if user["profile_photo"] %}
+                    {% if user["profile_photo"] and profile_photo_exists(user["profile_photo"], session.get("user_id")) %}
                         <img
                             src="{{ url_for('profile_photo', filename=user['profile_photo']) }}"
                             alt="Profile photo"
@@ -2507,7 +2517,7 @@ html[data-theme="light"] .settings-container .back-link {
                     <button type="submit">Upload Photo</button>
                 </form>
 
-                {% if user["profile_photo"] %}
+                {% if user["profile_photo"] and profile_photo_exists(user["profile_photo"], session.get("user_id")) %}
                     <form method="POST">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                         <input type="hidden" name="action" value="remove_photo">
@@ -4917,7 +4927,7 @@ html[data-theme="light"] .dashboard-mobile-avatar-initial {
                     aria-label="Open navigation" aria-controls="proofpilotSidebar"
                     aria-expanded="false">&#9776;</button>
             <div class="dashboard-mobile-profile">
-                {% if session.get("profile_photo") %}
+                {% if session.get("profile_photo") and profile_photo_exists(session.get("profile_photo"), session.get("user_id")) %}
                     <img src="{{ url_for('profile_photo', filename=session['profile_photo']) }}"
                          alt="Profile photo" class="dashboard-mobile-avatar">
                 {% else %}
@@ -11039,7 +11049,7 @@ html[data-theme="light"] .dashboard-mobile-avatar-initial {
                 <div class="topbar-right">
                     <details class="profile-menu">
                         <summary aria-label="Open profile menu">
-                            {% if session.get("profile_photo") %}
+                            {% if session.get("profile_photo") and profile_photo_exists(session.get("profile_photo"), session.get("user_id")) %}
                                 <img
                                     class="profile-avatar"
                                     src="{{ url_for('profile_photo', filename=session['profile_photo']) }}"
