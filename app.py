@@ -34,6 +34,8 @@ from webauthn.helpers.structs import (
 )
 import base64
 import json
+from authlib.integrations.flask_client import OAuth
+from joserfc import jwk, jwt
 
 
 app = Flask(__name__)
@@ -69,6 +71,55 @@ else:
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["MAX_CONTENT_LENGTH"] = 10 * 1024 * 1024
+
+# OAuth / OpenID Connect clients
+oauth = OAuth(app)
+
+oauth.register(
+    name="google",
+    server_metadata_url="https://accounts.google.com/.well-known/openid-configuration",
+    client_id=os.environ.get("GOOGLE_CLIENT_ID"),
+    client_secret=os.environ.get("GOOGLE_CLIENT_SECRET"),
+    client_kwargs={"scope": "openid email profile"},
+)
+
+def create_apple_client_secret():
+    team_id = os.environ.get("APPLE_TEAM_ID", "").strip()
+    key_id = os.environ.get("APPLE_KEY_ID", "").strip()
+    client_id = os.environ.get("APPLE_CLIENT_ID", "").strip()
+    private_key = os.environ.get("APPLE_PRIVATE_KEY", "").replace("\\n", "\n")
+
+    if not all((team_id, key_id, client_id, private_key)):
+        return None
+
+    signing_key = jwk.import_key(private_key, key_type="EC")
+    now = int(datetime.now(timezone.utc).timestamp())
+
+    return jwt.encode(
+        {"alg": "ES256", "kid": key_id},
+        {
+            "iss": team_id,
+            "iat": now,
+            "exp": now + (180 * 24 * 60 * 60),
+            "aud": "https://appleid.apple.com",
+            "sub": client_id,
+        },
+        signing_key,
+    )
+
+try:
+    apple_client_secret = create_apple_client_secret()
+except Exception:
+    app.logger.exception("Apple Sign in client-secret configuration failed.")
+    apple_client_secret = None
+
+oauth.register(
+    name="apple",
+    server_metadata_url="https://appleid.apple.com/.well-known/openid-configuration",
+    client_id=os.environ.get("APPLE_CLIENT_ID"),
+    client_secret=apple_client_secret,
+    client_kwargs={"scope": "openid email"},
+)
 
 
 def login_required(view):
@@ -505,6 +556,27 @@ def get_saved_report(report_id, user_id):
 init_db()
 
 
+def init_oauth_db():
+    with sqlite3.connect(DATABASE) as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS oauth_accounts (
+                provider TEXT NOT NULL,
+                provider_user_id TEXT NOT NULL,
+                user_id INTEGER NOT NULL REFERENCES users(id),
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (provider, provider_user_id),
+                UNIQUE (provider, user_id)
+            )
+        """)
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_oauth_accounts_user_id ON oauth_accounts(user_id)"
+        )
+        conn.commit()
+
+
+init_oauth_db()
+
+
 def valid_auth_csrf():
     submitted = request.form.get("csrf_token", "")
     expected = session.get("auth_csrf_token", "")
@@ -625,7 +697,7 @@ def register():
                     session.clear()
                     session["user_id"] = user_id
                     session["username"] = username
-                    return redirect(url_for("home"))
+                    return redirect(url_for("overview"))
 
                 except sqlite3.IntegrityError:
                     error = "That username or email address is already registered."
@@ -1031,6 +1103,143 @@ def passkey_login_verify():
         return {"error": "Passkey sign-in failed. Please try again."}, 400
 
 
+def finish_oauth_login(provider, claims):
+    provider_user_id = str(claims.get("sub") or "").strip()
+    email = str(claims.get("email") or "").strip().lower()
+    verified_claim = claims.get("email_verified", False)
+    email_verified = verified_claim is True or str(verified_claim).lower() in ("true", "1")
+
+    if not provider_user_id:
+        return "The identity provider did not return a valid account identifier.", 400
+
+    try:
+        with sqlite3.connect(DATABASE) as conn:
+            mapping = conn.execute(
+                "SELECT user_id FROM oauth_accounts WHERE provider = ? AND provider_user_id = ?",
+                (provider, provider_user_id),
+            ).fetchone()
+
+            if mapping:
+                user = conn.execute(
+                    "SELECT id, username, profile_photo FROM users WHERE id = ?",
+                    (mapping[0],),
+                ).fetchone()
+            else:
+                if not email or not email_verified:
+                    return "Sign-in requires an email address verified by the identity provider.", 400
+
+                user = conn.execute(
+                    "SELECT id, username, profile_photo FROM users WHERE email = ?",
+                    (email,),
+                ).fetchone()
+
+                if user:
+                    user_id = user[0]
+                else:
+                    existing_users = conn.execute(
+                        "SELECT COUNT(*) FROM users"
+                    ).fetchone()[0]
+
+                    base_username = re.sub(r"[^A-Za-z0-9_]", "", email.split("@")[0])[:18]
+                    if len(base_username) < 3:
+                        base_username = "pilotuser"
+
+                    username = f"{base_username}_{secrets.token_hex(3)}"
+                    while conn.execute(
+                        "SELECT 1 FROM users WHERE username = ?",
+                        (username,),
+                    ).fetchone():
+                        username = f"{base_username}_{secrets.token_hex(3)}"
+
+                    cursor = conn.execute(
+                        "INSERT INTO users (username, email, password_hash) VALUES (?, ?, ?) RETURNING id",
+                        (username, email, generate_password_hash(secrets.token_urlsafe(48))),
+                    )
+                    user_id = cursor.fetchone()[0]
+
+                    if existing_users == 0:
+                        conn.execute(
+                            "UPDATE decision_history SET user_id = ? WHERE user_id IS NULL",
+                            (user_id,),
+                        )
+
+                conn.execute(
+                    "INSERT INTO oauth_accounts (provider, provider_user_id, user_id) VALUES (?, ?, ?)",
+                    (provider, provider_user_id, user_id),
+                )
+
+                user = conn.execute(
+                    "SELECT id, username, profile_photo FROM users WHERE id = ?",
+                    (user_id,),
+                ).fetchone()
+
+            conn.commit()
+
+    except sqlite3.IntegrityError:
+        # Recover safely if another request linked or created the identity concurrently.
+        with sqlite3.connect(DATABASE) as conn:
+            mapping = conn.execute(
+                "SELECT user_id FROM oauth_accounts WHERE provider = ? AND provider_user_id = ?",
+                (provider, provider_user_id),
+            ).fetchone()
+            user = conn.execute(
+                "SELECT id, username, profile_photo FROM users WHERE id = ?",
+                (mapping[0],),
+            ).fetchone() if mapping else None
+
+    if not user:
+        return "Your sign-in could not be linked to a ProofPilot account. Please try again.", 400
+
+    session.clear()
+    session["user_id"] = user[0]
+    session["username"] = user[1]
+    session["profile_photo"] = user[2]
+    return redirect(url_for("overview"))
+
+
+@app.route("/auth/google")
+def auth_google():
+    if not os.environ.get("GOOGLE_CLIENT_ID") or not os.environ.get("GOOGLE_CLIENT_SECRET"):
+        return "Google sign-in is not configured on this server yet.", 503
+
+    return oauth.google.authorize_redirect(
+        url_for("auth_google_callback", _external=True)
+    )
+
+
+@app.route("/auth/google/callback")
+def auth_google_callback():
+    try:
+        token = oauth.google.authorize_access_token()
+        claims = token.get("userinfo") or {}
+        return finish_oauth_login("google", claims)
+    except Exception:
+        app.logger.exception("Google OAuth callback failed.")
+        return "Google sign-in could not be completed. Please try again.", 400
+
+
+@app.route("/auth/apple")
+def auth_apple():
+    if not os.environ.get("APPLE_CLIENT_ID") or not apple_client_secret:
+        return "Apple sign-in is not configured on this server yet.", 503
+
+    return oauth.apple.authorize_redirect(
+        url_for("auth_apple_callback", _external=True),
+        response_mode="query",
+    )
+
+
+@app.route("/auth/apple/callback")
+def auth_apple_callback():
+    try:
+        token = oauth.apple.authorize_access_token()
+        claims = token.get("userinfo") or {}
+        return finish_oauth_login("apple", claims)
+    except Exception:
+        app.logger.exception("Apple OAuth callback failed.")
+        return "Apple sign-in could not be completed. Please try again.", 400
+
+
 @app.route("/login", methods=["GET", "POST"])
 def login():
     session.setdefault("auth_csrf_token", secrets.token_hex(32))
@@ -1054,7 +1263,7 @@ def login():
                 session["user_id"] = user[0]
                 session["username"] = user[1]
                 session["profile_photo"] = user[3]
-                return redirect(url_for("home"))
+                return redirect(url_for("overview"))
 
             error = "Incorrect email address or password."
 
@@ -1741,6 +1950,7 @@ def settings():
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
         <title>Account Settings | ProofPilot AI</title>
+        <link rel="stylesheet" href="{{ url_for('static', filename='proofpilot-theme.css') }}">
         <style>
             body {
                 margin: 0;
@@ -2456,15 +2666,16 @@ html[data-theme="light"] .settings-container .back-link {
 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/></svg>
 <span data-theme-label>Switch to light mode</span></button>
 <div class="sidebar-label">Workspace</div>
-<a href="/dashboard"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5M9 21v-7h6v7"/></svg></span><span>Dashboard</span></a>
-<a href="/app"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span><span>New Decision</span></a>
-<a href="/compare"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg></span><span>Decision History</span></a>
-<a href="/memory"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="6"/><path d="m9.5 12 1.7 1.7 3.5-3.5"/></svg></span><span>AI Decision Memory</span></a>
-<a href="/insights"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M22 19V3"/></svg></span><span>Insights</span></a>
+<a href="/overview" class="{{ 'active' if request.path == '/overview' else '' }}"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12 12 4l9 8"/><path d="M5.5 10.5V20h13v-9.5"/><path d="M9 20v-6h6v6"/></svg></span><span>Overview</span></a>
+<a href="/dashboard"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="5" rx="2"/><rect x="13" y="10" width="8" height="11" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/></svg></span><span>Dashboard</span></a>
+<a href="/app"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3.5h7l5 5V20a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 6 20V5a1.5 1.5 0 0 1 1-1.5Z"/><path d="M14 3.5V9h5M12 12v6m-3-3h6"/></svg></span><span>New Decision</span></a>
+<a href="/compare"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 11a8.5 8.5 0 1 1 2.2 6.2"/><path d="M3 4.5v6h6"/><path d="M12 7v5l3.5 2"/></svg></span><span>Decision History</span></a>
+<a href="/memory"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="2.2"/><circle cx="5" cy="18" r="2.2"/><circle cx="19" cy="18" r="2.2"/><circle cx="12" cy="13" r="2.2"/><path d="M12 7.2v3.6M10.2 14.3l-3.4 2.4m7-2.4 3.4 2.4"/></svg></span><span>AI Decision Memory</span></a>
+<a href="/insights"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 20.5h18"/><rect x="5" y="11" width="3.5" height="7" rx="1"/><rect x="10.3" y="6.5" width="3.5" height="11.5" rx="1"/><rect x="15.6" y="3" width="3.5" height="15" rx="1"/></svg></span><span>Insights</span></a>
 <div class="sidebar-label">Account</div>
-<a href="/profile"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span><span>Profile</span></a>
-<a href="/settings" class="active" aria-current="page"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.6a8 8 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.6-1.4-2.4 1.4-1.1a7 7 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.6a8 8 0 0 1 1.7-1l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.7 1l1.7-.6 1.4 2.4-1.4 1.1a7 7 0 0 1 0 2Z"/></svg></span><span>Settings</span></a>
-<a href="/logout"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3"/><path d="M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7"/></svg></span><span>Logout</span></a>
+<a href="/profile"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg></span><span>Profile</span></a>
+<a href="/settings" class="active" aria-current="page"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"/><path d="m19.2 13.7 1.1.9-1.5 2.6-1.4-.5a7.8 7.8 0 0 1-1.8 1l-.3 1.5h-3l-.3-1.5a7.8 7.8 0 0 1-1.8-1l-1.4.5-1.5-2.6 1.1-.9a7.5 7.5 0 0 1 0-2l-1.1-.9 1.5-2.6 1.4.5a7.8 7.8 0 0 1 1.8-1l.3-1.5h3l.3 1.5a7.8 7.8 0 0 1 1.8 1l1.4-.5 1.5 2.6-1.1.9a7.5 7.5 0 0 1 0 2Z"/></svg></span><span>Settings</span></a>
+<a href="/logout"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3"/><path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6"/></svg></span><span>Logout</span></a>
 </nav>
 
 
@@ -2663,10 +2874,11 @@ html[data-theme="light"] .settings-container .back-link {
     const themeButtons = document.querySelectorAll('[data-theme-toggle]');
 
     function applyTheme(theme) {
+        if (theme !== 'dark' && theme !== 'light' && theme !== 'purple') theme = 'dark';
         document.documentElement.dataset.theme = theme;
         try { localStorage.setItem('proofpilot-theme', theme); } catch (e) {}
         themeButtons.forEach(function (button) {
-            const label = theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode';
+            const label = theme === 'dark' ? 'Switch to light mode' : theme === 'light' ? 'Switch to purple mode' : 'Switch to dark mode';
             const text = button.querySelector('[data-theme-label]');
             if (text) text.textContent = label;
             button.setAttribute('aria-label', label);
@@ -2679,7 +2891,7 @@ html[data-theme="light"] .settings-container .back-link {
 
     themeButtons.forEach(function (button) {
         button.addEventListener('click', function () {
-            applyTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
+            applyTheme(({dark:'light',light:'purple',purple:'dark'})[document.documentElement.dataset.theme || 'dark']);
         });
     });
 
@@ -2701,7 +2913,7 @@ html[data-theme="light"] .settings-container .back-link {
 })();
 </script>
 
-</body>
+<script src="{{ url_for('static', filename='proofpilot-sidebar.js') }}"></script></body>
     </html>
     """,
     user=user,
@@ -2730,6 +2942,7 @@ def profile():
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
         <title>My Profile | ProofPilot AI</title>
+        <link rel="stylesheet" href="{{ url_for('static', filename='proofpilot-theme.css') }}">
         <style>
             body {
                 margin: 0;
@@ -3340,15 +3553,16 @@ html[data-theme="light"] .profile-container .field-label {
 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/></svg>
 <span data-theme-label>Switch to light mode</span></button>
 <div class="sidebar-label">Workspace</div>
-<a href="/dashboard"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5M9 21v-7h6v7"/></svg></span><span>Dashboard</span></a>
-<a href="/app"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span><span>New Decision</span></a>
-<a href="/compare"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg></span><span>Decision History</span></a>
-<a href="/memory"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="6"/><path d="m9.5 12 1.7 1.7 3.5-3.5"/></svg></span><span>AI Decision Memory</span></a>
-<a href="/insights"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M22 19V3"/></svg></span><span>Insights</span></a>
+<a href="/overview" class="{{ 'active' if request.path == '/overview' else '' }}"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12 12 4l9 8"/><path d="M5.5 10.5V20h13v-9.5"/><path d="M9 20v-6h6v6"/></svg></span><span>Overview</span></a>
+<a href="/dashboard"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="5" rx="2"/><rect x="13" y="10" width="8" height="11" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/></svg></span><span>Dashboard</span></a>
+<a href="/app"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3.5h7l5 5V20a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 6 20V5a1.5 1.5 0 0 1 1-1.5Z"/><path d="M14 3.5V9h5M12 12v6m-3-3h6"/></svg></span><span>New Decision</span></a>
+<a href="/compare"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 11a8.5 8.5 0 1 1 2.2 6.2"/><path d="M3 4.5v6h6"/><path d="M12 7v5l3.5 2"/></svg></span><span>Decision History</span></a>
+<a href="/memory"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="2.2"/><circle cx="5" cy="18" r="2.2"/><circle cx="19" cy="18" r="2.2"/><circle cx="12" cy="13" r="2.2"/><path d="M12 7.2v3.6M10.2 14.3l-3.4 2.4m7-2.4 3.4 2.4"/></svg></span><span>AI Decision Memory</span></a>
+<a href="/insights"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 20.5h18"/><rect x="5" y="11" width="3.5" height="7" rx="1"/><rect x="10.3" y="6.5" width="3.5" height="11.5" rx="1"/><rect x="15.6" y="3" width="3.5" height="15" rx="1"/></svg></span><span>Insights</span></a>
 <div class="sidebar-label">Account</div>
-<a href="/profile" class="active" aria-current="page"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span><span>Profile</span></a>
-<a href="/settings"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.6a8 8 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.6-1.4-2.4 1.4-1.1a7 7 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.6a8 8 0 0 1 1.7-1l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.7 1l1.7-.6 1.4 2.4-1.4 1.1a7 7 0 0 1 0 2Z"/></svg></span><span>Settings</span></a>
-<a href="/logout"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3"/><path d="M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7"/></svg></span><span>Logout</span></a>
+<a href="/profile" class="active" aria-current="page"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg></span><span>Profile</span></a>
+<a href="/settings"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"/><path d="m19.2 13.7 1.1.9-1.5 2.6-1.4-.5a7.8 7.8 0 0 1-1.8 1l-.3 1.5h-3l-.3-1.5a7.8 7.8 0 0 1-1.8-1l-1.4.5-1.5-2.6 1.1-.9a7.5 7.5 0 0 1 0-2l-1.1-.9 1.5-2.6 1.4.5a7.8 7.8 0 0 1 1.8-1l.3-1.5h3l.3 1.5a7.8 7.8 0 0 1 1.8 1l1.4-.5 1.5 2.6-1.1.9a7.5 7.5 0 0 1 0 2Z"/></svg></span><span>Settings</span></a>
+<a href="/logout"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3"/><path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6"/></svg></span><span>Logout</span></a>
 </nav>
 
 
@@ -3397,10 +3611,11 @@ html[data-theme="light"] .profile-container .field-label {
     const themeButtons = document.querySelectorAll('[data-theme-toggle]');
 
     function applyTheme(theme) {
+        if (theme !== 'dark' && theme !== 'light' && theme !== 'purple') theme = 'dark';
         document.documentElement.dataset.theme = theme;
         try { localStorage.setItem('proofpilot-theme', theme); } catch (e) {}
         themeButtons.forEach(function (button) {
-            const label = theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode';
+            const label = theme === 'dark' ? 'Switch to light mode' : theme === 'light' ? 'Switch to purple mode' : 'Switch to dark mode';
             const text = button.querySelector('[data-theme-label]');
             if (text) text.textContent = label;
             button.setAttribute('aria-label', label);
@@ -3413,7 +3628,7 @@ html[data-theme="light"] .profile-container .field-label {
 
     themeButtons.forEach(function (button) {
         button.addEventListener('click', function () {
-            applyTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
+            applyTheme(({dark:'light',light:'purple',purple:'dark'})[document.documentElement.dataset.theme || 'dark']);
         });
     });
 
@@ -3435,7 +3650,7 @@ html[data-theme="light"] .profile-container .field-label {
 })();
 </script>
 
-</body>
+<script src="{{ url_for('static', filename='proofpilot-sidebar.js') }}"></script></body>
     </html>
     """, user=user)
 
@@ -3510,6 +3725,7 @@ def compare():
         <html>
         <head>
             <title>ProofPilot Decision Comparison</title>
+        <link rel="stylesheet" href="{{ url_for('static', filename='proofpilot-theme.css') }}">
             <meta name="viewport" content="width=device-width, initial-scale=1">
             <style>
                 * {
@@ -4078,7 +4294,167 @@ html[data-theme="light"] .dashboard-mobile-avatar-initial {
     border-color: #e5e5e5 !important;
 }
 
-</style>
+
+/* PROOFPILOT â€” DECISION HISTORY PAGE POLISH */
+.container {
+    max-width: 980px;
+    margin: 0 auto;
+    padding: 18px 12px 48px;
+}
+.container > h1 {
+    font-size: clamp(28px, 4vw, 38px);
+    line-height: 1.15;
+    letter-spacing: -1.2px;
+    font-weight: 800;
+    margin: 18px 0 10px;
+    color: #f1f5f9;
+}
+.container > p {
+    color: #9aafc4;
+    font-size: 15px;
+    line-height: 1.7;
+}
+.panel {
+    background: linear-gradient(145deg, #14263a, #102033) !important;
+    border: 1px solid rgba(76, 205, 210, .17) !important;
+    border-radius: 20px !important;
+    padding: clamp(20px, 4vw, 34px) !important;
+    margin: 26px 0 !important;
+    box-shadow: 0 18px 45px rgba(0, 0, 0, .20) !important;
+}
+.panel h2 {
+    color: #e6f5fa !important;
+    font-size: 21px;
+    font-weight: 750;
+    letter-spacing: -.4px;
+    margin: 0 0 18px;
+}
+.panel label {
+    display: block;
+    color: #b8ccdc;
+    font-size: 13px;
+    font-weight: 700;
+    margin: 18px 0 9px;
+}
+.panel select {
+    width: 100%;
+    min-height: 52px;
+    padding: 13px 15px;
+    border: 1px solid #344d63;
+    border-radius: 12px;
+    background: #0c1b2c;
+    color: #e6f4fa;
+    font-size: 15px;
+    outline: none;
+    transition: border-color .2s, box-shadow .2s;
+}
+.panel select:focus {
+    border-color: #22d3ee;
+    box-shadow: 0 0 0 3px rgba(34, 211, 238, .13);
+}
+.panel button {
+    min-height: 49px;
+    border: 1px solid rgba(103, 232, 249, .35);
+    border-radius: 12px;
+    background: linear-gradient(135deg, #0891b2, #0d9488);
+    color: #fff;
+    font-size: 14px;
+    font-weight: 750;
+    letter-spacing: .1px;
+    box-shadow: 0 8px 22px rgba(8, 145, 178, .18);
+    transition: transform .18s, filter .18s, box-shadow .18s;
+}
+.panel button:hover {
+    transform: translateY(-2px);
+    filter: brightness(1.1);
+    box-shadow: 0 12px 26px rgba(8, 145, 178, .25);
+}
+.comparison {
+    background: #0b1929 !important;
+    border: 1px solid #29445a !important;
+    border-radius: 15px !important;
+    padding: clamp(18px, 3vw, 28px) !important;
+    color: #c7d8e6 !important;
+    line-height: 1.8 !important;
+    font-size: 15px !important;
+}
+.comparison h2,
+.comparison h3,
+.comparison h4 {
+    color: #67e8f9 !important;
+    margin-top: 22px;
+    letter-spacing: -.3px;
+}
+.comparison p { color: #c7d8e6; }
+.comparison li { margin: 8px 0; }
+.comparison blockquote {
+    background: rgba(20, 184, 166, .08) !important;
+    border-left: 3px solid #2dd4bf !important;
+    border-radius: 0 10px 10px 0;
+    padding: 13px 17px;
+}
+.error {
+    border-radius: 12px;
+    padding: 15px 18px;
+}
+.container > p a {
+    color: #67e8f9;
+    font-weight: 650;
+}
+html[data-theme="light"] .container > h1,
+html[data-theme="light"] .panel h2 {
+    color: #172033 !important;
+}
+html[data-theme="light"] .container > p,
+html[data-theme="light"] .panel label {
+    color: #526477 !important;
+}
+html[data-theme="light"] .panel {
+    background: linear-gradient(145deg, #ffffff, #f5f9fc) !important;
+    border-color: #dce7ef !important;
+    box-shadow: 0 12px 32px rgba(15, 23, 42, .07) !important;
+}
+html[data-theme="light"] .panel select {
+    background: #fff !important;
+    color: #172033 !important;
+    border-color: #cbd8e3 !important;
+}
+html[data-theme="light"] .comparison {
+    background: #f7fafc !important;
+    color: #334155 !important;
+    border-color: #dce7ef !important;
+}
+html[data-theme="light"] .comparison p,
+html[data-theme="light"] .comparison li {
+    color: #334155 !important;
+}
+html[data-theme="light"] .comparison h2,
+html[data-theme="light"] .comparison h3,
+html[data-theme="light"] .comparison h4 {
+    color: #0f766e !important;
+}
+@media (max-width: 760px) {
+    .container {
+        padding: 12px 2px 32px;
+    }
+    .container > h1 {
+        font-size: 27px;
+        letter-spacing: -.7px;
+    }
+    .panel {
+        margin: 18px 0 !important;
+        border-radius: 16px !important;
+    }
+    .comparison {
+        overflow-wrap: anywhere;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .panel button,
+    .panel select {
+        transition: none;
+    }
+}</style>
         </head>
         <body>
 <button class="sidebar-toggle" id="sidebarToggle" type="button" aria-label="Open navigation">&#9776;</button>
@@ -4089,15 +4465,16 @@ html[data-theme="light"] .dashboard-mobile-avatar-initial {
 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/></svg>
 <span data-theme-label>Switch to light mode</span></button>
 <div class="sidebar-label">Workspace</div>
-<a href="/dashboard"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5M9 21v-7h6v7"/></svg></span><span>Dashboard</span></a>
-<a href="/app"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span><span>New Decision</span></a>
-<a href="/compare" class="active" aria-current="page"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg></span><span>Decision History</span></a>
-<a href="/memory"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="6"/><path d="m9.5 12 1.7 1.7 3.5-3.5"/></svg></span><span>AI Decision Memory</span></a>
-<a href="/insights"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M22 19V3"/></svg></span><span>Insights</span></a>
+<a href="/overview" class="{{ 'active' if request.path == '/overview' else '' }}"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12 12 4l9 8"/><path d="M5.5 10.5V20h13v-9.5"/><path d="M9 20v-6h6v6"/></svg></span><span>Overview</span></a>
+<a href="/dashboard"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="5" rx="2"/><rect x="13" y="10" width="8" height="11" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/></svg></span><span>Dashboard</span></a>
+<a href="/app"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3.5h7l5 5V20a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 6 20V5a1.5 1.5 0 0 1 1-1.5Z"/><path d="M14 3.5V9h5M12 12v6m-3-3h6"/></svg></span><span>New Decision</span></a>
+<a href="/compare" class="active" aria-current="page"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 11a8.5 8.5 0 1 1 2.2 6.2"/><path d="M3 4.5v6h6"/><path d="M12 7v5l3.5 2"/></svg></span><span>Decision History</span></a>
+<a href="/memory"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="2.2"/><circle cx="5" cy="18" r="2.2"/><circle cx="19" cy="18" r="2.2"/><circle cx="12" cy="13" r="2.2"/><path d="M12 7.2v3.6M10.2 14.3l-3.4 2.4m7-2.4 3.4 2.4"/></svg></span><span>AI Decision Memory</span></a>
+<a href="/insights"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 20.5h18"/><rect x="5" y="11" width="3.5" height="7" rx="1"/><rect x="10.3" y="6.5" width="3.5" height="11.5" rx="1"/><rect x="15.6" y="3" width="3.5" height="15" rx="1"/></svg></span><span>Insights</span></a>
 <div class="sidebar-label">Account</div>
-<a href="/profile"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span><span>Profile</span></a>
-<a href="/settings"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.6a8 8 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.6-1.4-2.4 1.4-1.1a7 7 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.6a8 8 0 0 1 1.7-1l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.7 1l1.7-.6 1.4 2.4-1.4 1.1a7 7 0 0 1 0 2Z"/></svg></span><span>Settings</span></a>
-<a href="/logout"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3"/><path d="M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7"/></svg></span><span>Logout</span></a>
+<a href="/profile"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg></span><span>Profile</span></a>
+<a href="/settings"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"/><path d="m19.2 13.7 1.1.9-1.5 2.6-1.4-.5a7.8 7.8 0 0 1-1.8 1l-.3 1.5h-3l-.3-1.5a7.8 7.8 0 0 1-1.8-1l-1.4.5-1.5-2.6 1.1-.9a7.5 7.5 0 0 1 0-2l-1.1-.9 1.5-2.6 1.4.5a7.8 7.8 0 0 1 1.8-1l.3-1.5h3l.3 1.5a7.8 7.8 0 0 1 1.8 1l1.4-.5 1.5 2.6-1.1.9a7.5 7.5 0 0 1 0 2Z"/></svg></span><span>Settings</span></a>
+<a href="/logout"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3"/><path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6"/></svg></span><span>Logout</span></a>
 </nav>
 
 
@@ -4156,10 +4533,11 @@ html[data-theme="light"] .dashboard-mobile-avatar-initial {
     const themeButtons = document.querySelectorAll('[data-theme-toggle]');
 
     function applyTheme(theme) {
+        if (theme !== 'dark' && theme !== 'light' && theme !== 'purple') theme = 'dark';
         document.documentElement.dataset.theme = theme;
         try { localStorage.setItem('proofpilot-theme', theme); } catch (e) {}
         themeButtons.forEach(function (button) {
-            const label = theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode';
+            const label = theme === 'dark' ? 'Switch to light mode' : theme === 'light' ? 'Switch to purple mode' : 'Switch to dark mode';
             const text = button.querySelector('[data-theme-label]');
             if (text) text.textContent = label;
             button.setAttribute('aria-label', label);
@@ -4172,7 +4550,7 @@ html[data-theme="light"] .dashboard-mobile-avatar-initial {
 
     themeButtons.forEach(function (button) {
         button.addEventListener('click', function () {
-            applyTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
+            applyTheme(({dark:'light',light:'purple',purple:'dark'})[document.documentElement.dataset.theme || 'dark']);
         });
     });
 
@@ -4194,7 +4572,7 @@ html[data-theme="light"] .dashboard-mobile-avatar-initial {
 })();
 </script>
 
-</body>
+<script src="{{ url_for('static', filename='proofpilot-sidebar.js') }}"></script></body>
         </html>
     """, history=history, comparison=comparison, error=error)
 
@@ -4276,6 +4654,7 @@ def dashboard():
         <html>
         <head>
             <title>ProofPilot AI Dashboard</title>
+        <link rel="stylesheet" href="{{ url_for('static', filename='proofpilot-theme.css') }}">
             <meta name="viewport" content="width=device-width, initial-scale=1">
             <style>
 * { box-sizing: border-box; }
@@ -4918,7 +5297,215 @@ html[data-theme="light"] .dashboard-mobile-avatar-initial {
     border-color: #e5e5e5 !important;
 }
 
-</style>
+
+/* PROOFPILOT DASHBOARD ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â MODERN VISUAL REDESIGN */
+.container {
+    max-width: 1320px;
+    padding-top: 28px;
+}
+.container > p:first-child {
+    color: #91a9bb !important;
+    font-size: 14px;
+    margin: 0 0 30px !important;
+    padding: 18px 22px;
+    background: linear-gradient(110deg, rgba(22, 65, 82, .62), rgba(13, 35, 51, .25));
+    border: 1px solid rgba(75, 205, 220, .17);
+    border-radius: 15px;
+}
+.container > p:first-child::before {
+    content: "Your decision command center";
+    display: block;
+    color: #e8f7fc;
+    font-size: clamp(23px, 3vw, 30px);
+    font-weight: 750;
+    letter-spacing: -.8px;
+    margin-bottom: 7px;
+}
+.container > .grid {
+    gap: 18px;
+    margin-top: 24px;
+}
+.container > .grid .card {
+    position: relative;
+    min-height: 154px;
+    padding: 23px;
+    overflow: hidden;
+    background: linear-gradient(145deg, #142d3c 0%, #102333 58%, #10202f 100%);
+    border: 1px solid rgba(104, 173, 195, .19);
+    border-radius: 19px;
+    box-shadow: 0 12px 30px rgba(0, 0, 0, .17);
+    transition: transform .22s ease, border-color .22s ease, box-shadow .22s ease;
+}
+.container > .grid .card::after {
+    content: "";
+    position: absolute;
+    width: 105px;
+    height: 105px;
+    right: -42px;
+    top: -43px;
+    border-radius: 50%;
+    background: rgba(48, 211, 220, .07);
+    pointer-events: none;
+}
+.container > .grid .card:hover {
+    transform: translateY(-4px);
+    border-color: rgba(64, 220, 230, .55);
+    box-shadow: 0 16px 34px rgba(0, 0, 0, .25), 0 0 20px rgba(35, 190, 205, .07);
+}
+.container > .grid .card h2 {
+    color: #9bb4c5;
+    font-size: 12px;
+    font-weight: 650;
+    letter-spacing: .55px;
+    text-transform: uppercase;
+    line-height: 1.5;
+    margin-bottom: 20px;
+}
+.container > .grid .card .number {
+    color: #f0fbff;
+    font-size: clamp(29px, 3vw, 37px);
+    font-weight: 780;
+    letter-spacing: -1.3px;
+    font-variant-numeric: tabular-nums;
+}
+.container > .grid .card:nth-child(2) .number,
+.container > .grid .card:nth-child(6) .number {
+    color: #52e1e8;
+}
+.container > .grid .card:nth-child(3) .number {
+    color: #ff858b;
+}
+.container > .grid .card:nth-child(4) .number {
+    color: #f4c779;
+}
+.container > .grid .card:nth-child(5) .number {
+    color: #6de0b0;
+}
+.container > h2 {
+    color: #e9f7fc !important;
+    font-size: 20px !important;
+    font-weight: 720;
+    letter-spacing: -.35px;
+    margin-top: 42px !important;
+    margin-bottom: 18px;
+}
+.container > .analytics-grid {
+    gap: 18px;
+    margin-top: 18px;
+}
+.container > .analytics-grid .chart-card {
+    padding: 25px;
+    background: linear-gradient(145deg, #122a39, #101f30);
+    border: 1px solid rgba(104, 173, 195, .18);
+    border-radius: 19px;
+    box-shadow: 0 12px 30px rgba(0, 0, 0, .15);
+}
+.container > .analytics-grid .chart-card h2 {
+    color: #e5f5fa;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: -.15px;
+    margin-bottom: 25px;
+}
+.container > .analytics-grid .bar-row {
+    margin: 23px 0;
+}
+.container > .analytics-grid .bar-label {
+    color: #a9bfcd;
+    font-size: 12px;
+}
+.container > .analytics-grid .bar-label strong {
+    color: #e7f8fc;
+    font-variant-numeric: tabular-nums;
+}
+.container > .analytics-grid .bar-track {
+    height: 9px;
+    background: #263d4d;
+    border-radius: 20px;
+}
+.container > .analytics-grid .bar-fill {
+    border-radius: 20px;
+    box-shadow: 0 0 12px rgba(63, 218, 220, .17);
+}
+.container > .analytics-grid .quality-fill {
+    background: linear-gradient(90deg, #159b9e, #53e2e5);
+}
+.container > .analytics-grid .completed-fill {
+    background: linear-gradient(90deg, #159b78, #5ce0ad);
+}
+.container > .analytics-grid .pending-fill {
+    background: linear-gradient(90deg, #b47b35, #f4c779);
+}
+.container > .back {
+    border-top-color: rgba(104, 173, 195, .17);
+}
+.container > .back a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 11px 18px;
+    border: 1px solid rgba(68, 213, 225, .28);
+    border-radius: 12px;
+    background: rgba(32, 157, 171, .1);
+    color: #69e2e9;
+    font-size: 13px;
+    font-weight: 650;
+    transition: background .2s ease, border-color .2s ease;
+}
+.container > .back a:hover {
+    background: rgba(32, 157, 171, .19);
+    border-color: rgba(68, 213, 225, .6);
+}
+html[data-theme="light"] .container > p:first-child {
+    color: #526b7c !important;
+    background: linear-gradient(110deg, #edfaff, #f5fbff);
+    border-color: #d5eaf0;
+}
+html[data-theme="light"] .container > p:first-child::before {
+    color: #17384b;
+}
+html[data-theme="light"] .container > .grid .card,
+html[data-theme="light"] .container > .analytics-grid .chart-card {
+    background: linear-gradient(145deg, #ffffff, #f4f9fc);
+    border-color: #dce8ef;
+    box-shadow: 0 8px 22px rgba(31, 69, 90, .07);
+}
+html[data-theme="light"] .container > .grid .card h2,
+html[data-theme="light"] .container > .analytics-grid .bar-label {
+    color: #60798a;
+}
+html[data-theme="light"] .container > .grid .card .number,
+html[data-theme="light"] .container > .analytics-grid .bar-label strong,
+html[data-theme="light"] .container > .analytics-grid .chart-card h2 {
+    color: #17384b;
+}
+html[data-theme="light"] .container > .analytics-grid .bar-track {
+    background: #e3edf2;
+}
+@media (max-width: 760px) {
+    .container {
+        padding-top: 10px;
+    }
+    .container > p:first-child {
+        padding: 16px;
+        margin-bottom: 22px !important;
+    }
+    .container > .grid .card {
+        min-height: 132px;
+        padding: 17px;
+        border-radius: 15px;
+    }
+    .container > .analytics-grid .chart-card {
+        padding: 19px;
+        border-radius: 15px;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .container > .grid .card,
+    .container > .back a {
+        transition: none;
+    }
+}</style>
         </head>
         <body>
 
@@ -4946,15 +5533,16 @@ html[data-theme="light"] .dashboard-mobile-avatar-initial {
                 <span>Light mode</span>
             </button>
             <a href="/dashboard" class="sidebar-label sidebar-section-link">Main</a>
-            <a href="/dashboard" class="{{ 'active' if request.path == '/dashboard' else '' }}"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span> Dashboard</a>
-            <a href="/app" class="{{ 'active' if request.path == '/app' else '' }}"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span> New Decision</a>
-            <a href="/compare" class="{{ 'active' if request.path == '/compare' else '' }}"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span> Decision History</a>
-            <a href="/memory" class="{{ 'active' if request.path == '/memory' else '' }}"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M10.8 7.2 6.2 15.8M13.2 7.2l4.6 8.6M7.5 18h9"/></svg></span> AI Decision Memory</a>
-            <a href="/insights" class="{{ 'active' if request.path == '/insights' else '' }}"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span> Insights</a>
+<a href="/overview" class="{{ 'active' if request.path == '/overview' else '' }}"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12 12 4l9 8"/><path d="M5.5 10.5V20h13v-9.5"/><path d="M9 20v-6h6v6"/></svg></span><span>Overview</span></a>
+            <a href="/dashboard" class="{{ 'active' if request.path == '/dashboard' else '' }}"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="5" rx="2"/><rect x="13" y="10" width="8" height="11" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/></svg></span> Dashboard</a>
+            <a href="/app" class="{{ 'active' if request.path == '/app' else '' }}"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3.5h7l5 5V20a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 6 20V5a1.5 1.5 0 0 1 1-1.5Z"/><path d="M14 3.5V9h5M12 12v6m-3-3h6"/></svg></span> New Decision</a>
+            <a href="/compare" class="{{ 'active' if request.path == '/compare' else '' }}"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 11a8.5 8.5 0 1 1 2.2 6.2"/><path d="M3 4.5v6h6"/><path d="M12 7v5l3.5 2"/></svg></span> Decision History</a>
+            <a href="/memory" class="{{ 'active' if request.path == '/memory' else '' }}"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="2.2"/><circle cx="5" cy="18" r="2.2"/><circle cx="19" cy="18" r="2.2"/><circle cx="12" cy="13" r="2.2"/><path d="M12 7.2v3.6M10.2 14.3l-3.4 2.4m7-2.4 3.4 2.4"/></svg></span> AI Decision Memory</a>
+            <a href="/insights" class="{{ 'active' if request.path == '/insights' else '' }}"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 20.5h18"/><rect x="5" y="11" width="3.5" height="7" rx="1"/><rect x="10.3" y="6.5" width="3.5" height="11.5" rx="1"/><rect x="15.6" y="3" width="3.5" height="15" rx="1"/></svg></span> Insights</a>
             <div class="sidebar-label">Account</div>
-            <a href="/profile" class="{{ 'active' if request.path == '/profile' else '' }}"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c.8-4 3.5-6 8-6s7.2 2 8 6"/></svg></span> Profile</a>
-            <a href="/settings" class="{{ 'active' if request.path == '/settings' else '' }}"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-2 .9l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-2-.9l-1.7.7-1.4-2.4 1.4-1.1a8 8 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 2-.9l.3-1.8h2.8l.3 1.8a8 8 0 0 1 2 .9l1.7-.7 1.4 2.4-1.4 1.1a8 8 0 0 1 0 2Z"/></svg></span> Settings</a>
-            <a href="/logout"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3"/><path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6"/></svg></span> Log out</a>
+            <a href="/profile" class="{{ 'active' if request.path == '/profile' else '' }}"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg></span> Profile</a>
+            <a href="/settings" class="{{ 'active' if request.path == '/settings' else '' }}"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"/><path d="m19.2 13.7 1.1.9-1.5 2.6-1.4-.5a7.8 7.8 0 0 1-1.8 1l-.3 1.5h-3l-.3-1.5a7.8 7.8 0 0 1-1.8-1l-1.4.5-1.5-2.6 1.1-.9a7.5 7.5 0 0 1 0-2l-1.1-.9 1.5-2.6 1.4.5a7.8 7.8 0 0 1 1.8-1l.3-1.5h3l.3 1.5a7.8 7.8 0 0 1 1.8 1l1.4-.5 1.5 2.6-1.1.9a7.5 7.5 0 0 1 0 2Z"/></svg></span> Settings</a>
+            <a href="/logout"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3"/><path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6"/></svg></span> Log out</a>
         </nav>
 
             <div class="container">
@@ -5090,20 +5678,21 @@ html[data-theme="light"] .dashboard-mobile-avatar-initial {
             const themeButtons = document.querySelectorAll('[data-theme-toggle]');
 
             function applyTheme(theme) {
+        if (theme !== 'dark' && theme !== 'light' && theme !== 'purple') theme = 'dark';
                 document.documentElement.dataset.theme = theme;
                 localStorage.setItem('proofpilot-theme', theme);
 
                 themeButtons.forEach(function (button) {
                     const label = button.querySelector('span');
-                    const lightMode = theme === 'light';
+                    const nextLabel = theme === 'dark' ? 'Light mode' : theme === 'light' ? 'Purple mode' : 'Dark mode';
 
                     if (label) {
-                        label.textContent = lightMode ? 'Dark mode' : 'Light mode';
+                        label.textContent = nextLabel;
                     }
 
                     button.setAttribute(
                         'aria-label',
-                        lightMode ? 'Switch to dark mode' : 'Switch to light mode'
+                        'Switch to ' + nextLabel.toLowerCase()
                     );
                 });
             }
@@ -5114,7 +5703,7 @@ html[data-theme="light"] .dashboard-mobile-avatar-initial {
             themeButtons.forEach(function (button) {
                 button.addEventListener('click', function () {
                     const currentTheme = document.documentElement.dataset.theme || 'dark';
-                    applyTheme(currentTheme === 'dark' ? 'light' : 'dark');
+                    applyTheme(({dark:'light',light:'purple',purple:'dark'})[currentTheme]);
                 });
             });
 
@@ -5133,7 +5722,7 @@ html[data-theme="light"] .dashboard-mobile-avatar-initial {
         })();
         </script>
 
-        </body>
+        <script src="{{ url_for('static', filename='proofpilot-sidebar.js') }}"></script></body>
         </html>
     """,
         total_decisions=len(decisions),
@@ -5147,6 +5736,133 @@ html[data-theme="light"] .dashboard-mobile-avatar-initial {
         trend_chart_data=trend_chart_data
     )
 
+
+
+@app.route("/overview")
+@login_required
+def overview():
+    import re
+
+    user_id = session["user_id"]
+    with sqlite3.connect(DATABASE) as conn:
+        decisions = conn.execute(
+            "SELECT id, decision, analysis, created_at FROM decision_history WHERE user_id = ? ORDER BY id",
+            (user_id,)
+        ).fetchall()
+
+        pending_tasks = conn.execute(
+            "SELECT COUNT(*) FROM followup_tasks t JOIN decision_history d ON t.decision_id = d.id WHERE d.user_id = ? AND t.status = 'Pending'",
+            (user_id,)
+        ).fetchone()[0]
+
+        completed_tasks = conn.execute(
+            "SELECT COUNT(*) FROM followup_tasks t JOIN decision_history d ON t.decision_id = d.id WHERE d.user_id = ? AND t.status = 'Completed'",
+            (user_id,)
+        ).fetchone()[0]
+
+        recent_rows = conn.execute(
+            "SELECT id, decision, analysis, created_at FROM decision_history WHERE user_id = ? ORDER BY id DESC LIMIT 6",
+            (user_id,)
+        ).fetchall()
+
+    scores = []
+    risk_counts = {"Low": 0, "Medium": 0, "High": 0}
+    trend_scores = {}
+
+    for row in decisions:
+        analysis = row[2] or ""
+        score_match = re.search(
+            r"(?:DECISION QUALITY SCORE|Score):\s*(\d{1,3})\s*/\s*100",
+            analysis, re.IGNORECASE
+        )
+        risk_match = re.search(
+            r"RISK LEVEL:\s*(Low|Medium|High)",
+            analysis, re.IGNORECASE
+        )
+
+        if score_match:
+            score = int(score_match.group(1))
+            if 0 <= score <= 100:
+                scores.append(score)
+                trend_scores.setdefault((row[3] or "")[:10], []).append(score)
+
+        if risk_match:
+            risk_counts[risk_match.group(1).capitalize()] += 1
+
+    average_score = round(sum(scores) / len(scores), 1) if scores else 0
+    total_decisions = len(decisions)
+    total_tasks = pending_tasks + completed_tasks
+    completion_rate = round(completed_tasks / total_tasks * 100, 1) if total_tasks else 0
+    risk_total = sum(risk_counts.values())
+
+    risk_percentages = {
+        level: round(count / risk_total * 100, 1) if risk_total else 0
+        for level, count in risk_counts.items()
+    }
+
+    trend_points = [
+        {"date": date, "score": round(sum(day_scores) / len(day_scores), 1)}
+        for date, day_scores in sorted(trend_scores.items())[-10:]
+    ]
+
+    recent_decisions = []
+    for row in recent_rows:
+        analysis = row[2] or ""
+        score_match = re.search(
+            r"(?:DECISION QUALITY SCORE|Score):\s*(\d{1,3})\s*/\s*100",
+            analysis, re.IGNORECASE
+        )
+        risk_match = re.search(
+            r"RISK LEVEL:\s*(Low|Medium|High)",
+            analysis, re.IGNORECASE
+        )
+        recent_decisions.append({
+            "id": row[0],
+            "decision": row[1],
+            "created_at": row[3],
+            "score": int(score_match.group(1)) if score_match else None,
+            "risk": risk_match.group(1).capitalize() if risk_match else None
+        })
+
+    insights = []
+    if total_decisions:
+        if average_score >= 80:
+            insights.append({"icon": "?", "title": "Strong decision quality", "text": "Your average quality score is " + str(average_score) + "/100. Keep reviewing assumptions and outcomes to maintain this standard."})
+        elif scores:
+            insights.append({"icon": "?", "title": "Room to strengthen decisions", "text": "Your average quality score is " + str(average_score) + "/100. Review lower-scoring analyses to identify areas for improvement."})
+        else:
+            insights.append({"icon": "?", "title": "Build your score history", "text": "Your saved decisions do not yet contain a recognised quality score. New scored analyses will build your trend."})
+
+        if risk_counts["High"]:
+            insights.append({"icon": "!", "title": "Review high-risk decisions", "text": str(risk_counts["High"]) + " saved decision(s) are marked high risk. Revisit their reports and mitigation steps."})
+        elif risk_total:
+            insights.append({"icon": "?", "title": "No high-risk flags detected", "text": "None of the decisions with a detected risk level are currently marked high risk."})
+
+        if total_tasks:
+            insights.append({"icon": "?", "title": "Follow-through progress", "text": str(completed_tasks) + " of " + str(total_tasks) + " tracked tasks are complete (" + str(completion_rate) + "%)."})
+        else:
+            insights.append({"icon": "?", "title": "Turn decisions into action", "text": "You have no tracked follow-up tasks yet. Add actions to your decision reviews to monitor execution."})
+
+    with open("templates/overview.html", encoding="utf-8-sig") as template_file:
+        template = template_file.read()
+
+    return render_template_string(
+        template,
+        username=session.get("username", "there"),
+        total_decisions=total_decisions,
+        average_score=average_score,
+        high_risk=risk_counts["High"],
+        pending_tasks=pending_tasks,
+        completed_tasks=completed_tasks,
+        total_tasks=total_tasks,
+        completion_rate=completion_rate,
+        risk_counts=risk_counts,
+        risk_percentages=risk_percentages,
+        risk_total=risk_total,
+        trend_points=trend_points,
+        recent_decisions=recent_decisions,
+        insights=insights
+    )
 
 @app.route("/followup/<int:decision_id>", methods=["GET", "POST"])
 @login_required
@@ -5213,6 +5929,7 @@ def followup(decision_id):
         <html>
         <head>
             <title>ProofPilot Follow-Up Tracking</title>
+        <link rel="stylesheet" href="{{ url_for('static', filename='proofpilot-theme.css') }}">
             <meta name="viewport" content="width=device-width, initial-scale=1">
             <style>
                 body {
@@ -5468,6 +6185,7 @@ def decision_outcome(decision_id):
         <html>
         <head>
             <title>Decision Outcome Tracking | ProofPilot AI</title>
+        <link rel="stylesheet" href="{{ url_for('static', filename='proofpilot-theme.css') }}">
             <meta name="viewport" content="width=device-width, initial-scale=1">
             <style>
                 body {
@@ -5792,6 +6510,7 @@ def decision_review(decision_id):
         <html>
         <head>
             <title>Decision Review Reminders - ProofPilot</title>
+        <link rel="stylesheet" href="{{ url_for('static', filename='proofpilot-theme.css') }}">
             <meta name="viewport" content="width=device-width, initial-scale=1">
             <style>
                 body {
@@ -6195,6 +6914,7 @@ def insights():
         <html>
         <head>
             <title>ProofPilot AI Decision Insights</title>
+        <link rel="stylesheet" href="{{ url_for('static', filename='proofpilot-theme.css') }}">
             <meta name="viewport" content="width=device-width, initial-scale=1">
             <style>
 * {
@@ -6908,15 +7628,16 @@ html[data-theme="light"] .dashboard-mobile-avatar-initial {
 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/></svg>
 <span data-theme-label>Switch to light mode</span></button>
 <div class="sidebar-label">Workspace</div>
-<a href="/dashboard"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5M9 21v-7h6v7"/></svg></span><span>Dashboard</span></a>
-<a href="/app"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span><span>New Decision</span></a>
-<a href="/compare"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg></span><span>Decision History</span></a>
-<a href="/memory"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="6"/><path d="m9.5 12 1.7 1.7 3.5-3.5"/></svg></span><span>AI Decision Memory</span></a>
-<a href="/insights" class="active" aria-current="page"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M22 19V3"/></svg></span><span>Insights</span></a>
+<a href="/overview" class="{{ 'active' if request.path == '/overview' else '' }}"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12 12 4l9 8"/><path d="M5.5 10.5V20h13v-9.5"/><path d="M9 20v-6h6v6"/></svg></span><span>Overview</span></a>
+<a href="/dashboard"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="5" rx="2"/><rect x="13" y="10" width="8" height="11" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/></svg></span><span>Dashboard</span></a>
+<a href="/app"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3.5h7l5 5V20a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 6 20V5a1.5 1.5 0 0 1 1-1.5Z"/><path d="M14 3.5V9h5M12 12v6m-3-3h6"/></svg></span><span>New Decision</span></a>
+<a href="/compare"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 11a8.5 8.5 0 1 1 2.2 6.2"/><path d="M3 4.5v6h6"/><path d="M12 7v5l3.5 2"/></svg></span><span>Decision History</span></a>
+<a href="/memory"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="2.2"/><circle cx="5" cy="18" r="2.2"/><circle cx="19" cy="18" r="2.2"/><circle cx="12" cy="13" r="2.2"/><path d="M12 7.2v3.6M10.2 14.3l-3.4 2.4m7-2.4 3.4 2.4"/></svg></span><span>AI Decision Memory</span></a>
+<a href="/insights" class="active" aria-current="page"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 20.5h18"/><rect x="5" y="11" width="3.5" height="7" rx="1"/><rect x="10.3" y="6.5" width="3.5" height="11.5" rx="1"/><rect x="15.6" y="3" width="3.5" height="15" rx="1"/></svg></span><span>Insights</span></a>
 <div class="sidebar-label">Account</div>
-<a href="/profile"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span><span>Profile</span></a>
-<a href="/settings"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.6a8 8 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.6-1.4-2.4 1.4-1.1a7 7 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.6a8 8 0 0 1 1.7-1l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.7 1l1.7-.6 1.4 2.4-1.4 1.1a7 7 0 0 1 0 2Z"/></svg></span><span>Settings</span></a>
-<a href="/logout"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3"/><path d="M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7"/></svg></span><span>Logout</span></a>
+<a href="/profile"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg></span><span>Profile</span></a>
+<a href="/settings"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"/><path d="m19.2 13.7 1.1.9-1.5 2.6-1.4-.5a7.8 7.8 0 0 1-1.8 1l-.3 1.5h-3l-.3-1.5a7.8 7.8 0 0 1-1.8-1l-1.4.5-1.5-2.6 1.1-.9a7.5 7.5 0 0 1 0-2l-1.1-.9 1.5-2.6 1.4.5a7.8 7.8 0 0 1 1.8-1l.3-1.5h3l.3 1.5a7.8 7.8 0 0 1 1.8 1l1.4-.5 1.5 2.6-1.1.9a7.5 7.5 0 0 1 0 2Z"/></svg></span><span>Settings</span></a>
+<a href="/logout"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3"/><path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6"/></svg></span><span>Logout</span></a>
 </nav>
 
 
@@ -7466,10 +8187,11 @@ html[data-theme="light"] .dashboard-mobile-avatar-initial {
     const themeButtons = document.querySelectorAll('[data-theme-toggle]');
 
     function applyTheme(theme) {
+        if (theme !== 'dark' && theme !== 'light' && theme !== 'purple') theme = 'dark';
         document.documentElement.dataset.theme = theme;
         try { localStorage.setItem('proofpilot-theme', theme); } catch (e) {}
         themeButtons.forEach(function (button) {
-            const label = theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode';
+            const label = theme === 'dark' ? 'Switch to light mode' : theme === 'light' ? 'Switch to purple mode' : 'Switch to dark mode';
             const text = button.querySelector('[data-theme-label]');
             if (text) text.textContent = label;
             button.setAttribute('aria-label', label);
@@ -7482,7 +8204,7 @@ html[data-theme="light"] .dashboard-mobile-avatar-initial {
 
     themeButtons.forEach(function (button) {
         button.addEventListener('click', function () {
-            applyTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
+            applyTheme(({dark:'light',light:'purple',purple:'dark'})[document.documentElement.dataset.theme || 'dark']);
         });
     });
 
@@ -7504,7 +8226,7 @@ html[data-theme="light"] .dashboard-mobile-avatar-initial {
 })();
 </script>
 
-</body>
+<script src="{{ url_for('static', filename='proofpilot-sidebar.js') }}"></script></body>
         </html>
     ''', report=report, error=error,
         live_patterns=live_patterns,
@@ -7631,6 +8353,7 @@ def outcome_insights():
         <html>
         <head>
             <title>ProofPilot AI Outcome Insights</title>
+        <link rel="stylesheet" href="{{ url_for('static', filename='proofpilot-theme.css') }}">
             <meta name="viewport" content="width=device-width, initial-scale=1">
             <style>
                 * { box-sizing: border-box; }
@@ -8446,6 +9169,7 @@ def decision_memory():
         <html>
         <head>
             <title>ProofPilot AI Decision Memory</title>
+        <link rel="stylesheet" href="{{ url_for('static', filename='proofpilot-theme.css') }}">
             <meta name="viewport" content="width=device-width, initial-scale=1">
             <style>
 * {
@@ -9253,15 +9977,16 @@ html[data-theme="light"] .dashboard-mobile-avatar-initial {
 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/></svg>
 <span data-theme-label>Switch to light mode</span></button>
 <div class="sidebar-label">Workspace</div>
-<a href="/dashboard"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5M9 21v-7h6v7"/></svg></span><span>Dashboard</span></a>
-<a href="/app"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span><span>New Decision</span></a>
-<a href="/compare"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg></span><span>Decision History</span></a>
-<a href="/memory" class="active" aria-current="page"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="6"/><path d="m9.5 12 1.7 1.7 3.5-3.5"/></svg></span><span>AI Decision Memory</span></a>
-<a href="/insights"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M22 19V3"/></svg></span><span>Insights</span></a>
+<a href="/overview" class="{{ 'active' if request.path == '/overview' else '' }}"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12 12 4l9 8"/><path d="M5.5 10.5V20h13v-9.5"/><path d="M9 20v-6h6v6"/></svg></span><span>Overview</span></a>
+<a href="/dashboard"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="5" rx="2"/><rect x="13" y="10" width="8" height="11" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/></svg></span><span>Dashboard</span></a>
+<a href="/app"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3.5h7l5 5V20a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 6 20V5a1.5 1.5 0 0 1 1-1.5Z"/><path d="M14 3.5V9h5M12 12v6m-3-3h6"/></svg></span><span>New Decision</span></a>
+<a href="/compare"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 11a8.5 8.5 0 1 1 2.2 6.2"/><path d="M3 4.5v6h6"/><path d="M12 7v5l3.5 2"/></svg></span><span>Decision History</span></a>
+<a href="/memory" class="active" aria-current="page"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="2.2"/><circle cx="5" cy="18" r="2.2"/><circle cx="19" cy="18" r="2.2"/><circle cx="12" cy="13" r="2.2"/><path d="M12 7.2v3.6M10.2 14.3l-3.4 2.4m7-2.4 3.4 2.4"/></svg></span><span>AI Decision Memory</span></a>
+<a href="/insights"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 20.5h18"/><rect x="5" y="11" width="3.5" height="7" rx="1"/><rect x="10.3" y="6.5" width="3.5" height="11.5" rx="1"/><rect x="15.6" y="3" width="3.5" height="15" rx="1"/></svg></span><span>Insights</span></a>
 <div class="sidebar-label">Account</div>
-<a href="/profile"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span><span>Profile</span></a>
-<a href="/settings"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.6a8 8 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.6-1.4-2.4 1.4-1.1a7 7 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.6a8 8 0 0 1 1.7-1l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.7 1l1.7-.6 1.4 2.4-1.4 1.1a7 7 0 0 1 0 2Z"/></svg></span><span>Settings</span></a>
-<a href="/logout"><span class="nav-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3"/><path d="M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7"/></svg></span><span>Logout</span></a>
+<a href="/profile"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg></span><span>Profile</span></a>
+<a href="/settings"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"/><path d="m19.2 13.7 1.1.9-1.5 2.6-1.4-.5a7.8 7.8 0 0 1-1.8 1l-.3 1.5h-3l-.3-1.5a7.8 7.8 0 0 1-1.8-1l-1.4.5-1.5-2.6 1.1-.9a7.5 7.5 0 0 1 0-2l-1.1-.9 1.5-2.6 1.4.5a7.8 7.8 0 0 1 1.8-1l.3-1.5h3l.3 1.5a7.8 7.8 0 0 1 1.8 1l1.4-.5 1.5 2.6-1.1.9a7.5 7.5 0 0 1 0 2Z"/></svg></span><span>Settings</span></a>
+<a href="/logout"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3"/><path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6"/></svg></span><span>Logout</span></a>
 </nav>
 
 
@@ -9509,10 +10234,11 @@ html[data-theme="light"] .dashboard-mobile-avatar-initial {
     const themeButtons = document.querySelectorAll('[data-theme-toggle]');
 
     function applyTheme(theme) {
+        if (theme !== 'dark' && theme !== 'light' && theme !== 'purple') theme = 'dark';
         document.documentElement.dataset.theme = theme;
         try { localStorage.setItem('proofpilot-theme', theme); } catch (e) {}
         themeButtons.forEach(function (button) {
-            const label = theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode';
+            const label = theme === 'dark' ? 'Switch to light mode' : theme === 'light' ? 'Switch to purple mode' : 'Switch to dark mode';
             const text = button.querySelector('[data-theme-label]');
             if (text) text.textContent = label;
             button.setAttribute('aria-label', label);
@@ -9525,7 +10251,7 @@ html[data-theme="light"] .dashboard-mobile-avatar-initial {
 
     themeButtons.forEach(function (button) {
         button.addEventListener('click', function () {
-            applyTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
+            applyTheme(({dark:'light',light:'purple',purple:'dark'})[document.documentElement.dataset.theme || 'dark']);
         });
     });
 
@@ -9547,7 +10273,7 @@ html[data-theme="light"] .dashboard-mobile-avatar-initial {
 })();
 </script>
 
-</body>
+<script src="{{ url_for('static', filename='proofpilot-sidebar.js') }}"></script></body>
         </html>
     """, query=query, matches=matches, report=report, error=error, csrf_token=session["auth_csrf_token"], selected_category=selected_category, selected_sort=selected_sort, favorites_only=favorites_only, memory_total=memory_total, memory_favorites=memory_favorites, memory_categories=memory_categories, memory_top_tags=memory_top_tags, memory_favorite_percentage=memory_favorite_percentage, memory_timeline=memory_timeline)
 
@@ -9762,6 +10488,7 @@ Keep the action plan realistic and relevant to the user's decision. Do not inven
         <html>
         <head>
             <title>ProofPilot AI</title>
+        <link rel="stylesheet" href="{{ url_for('static', filename='proofpilot-theme.css') }}">
             <style>
 * {
     box-sizing: border-box;
@@ -9858,7 +10585,8 @@ body {
     z-index: 1000;
     box-sizing: border-box;
     width: 250px;
-    padding: 16px;
+    max-width: calc(100vw - 32px);
+    padding: 20px;
     background: #142235;
     border: 1px solid #3b536b;
     border-radius: 14px;
@@ -10987,7 +11715,10 @@ html[data-theme="light"] .dashboard-mobile-avatar-initial {
 
 
 @media (max-width: 650px) {
-    .profile-menu { position: static !important; }
+    .profile-menu {
+        position: static !important;
+    }
+
     .profile-dropdown {
         position: fixed !important;
         top: 105px !important;
@@ -11004,9 +11735,473 @@ html[data-theme="light"] .dashboard-mobile-avatar-initial {
         box-shadow: 0 14px 32px rgba(0,0,0,.38) !important;
         z-index: 99999 !important;
     }
-    .profile-dropdown .dropdown-label { color: #5eead4 !important; }
-    .profile-dropdown .dropdown-username { color: #ffffff !important; }
+
+    .profile-dropdown .dropdown-label {
+        color: #5eead4 !important;
+    }
+
+    .profile-dropdown .dropdown-username {
+        color: #ffffff !important;
+    }
 }
+
+/* ProofPilot app visual polish */
+.decision-composer {
+    border-radius: 22px;
+    padding: 28px;
+    box-shadow: 0 16px 38px rgba(0, 0, 0, .20);
+    transition: border-color .2s ease, box-shadow .2s ease;
+}
+.decision-composer:focus-within {
+    border-color: rgba(45, 212, 191, .65);
+    box-shadow: 0 18px 42px rgba(0, 0, 0, .24), 0 0 0 3px rgba(45, 212, 191, .08);
+}
+.decision-composer textarea {
+    line-height: 1.7;
+}
+.score-summary {
+    border-radius: 16px;
+    padding: 24px;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, .12);
+}
+.score-summary h3 {
+    letter-spacing: -.02em;
+}
+.analysis {
+    line-height: 1.85;
+}
+html[data-theme="light"] .decision-composer:focus-within {
+    box-shadow: 0 8px 24px rgba(0, 0, 0, .06), 0 0 0 3px rgba(45, 212, 191, .12);
+}
+html[data-theme="light"] .score-summary {
+    box-shadow: 0 8px 24px rgba(0, 0, 0, .045) !important;
+}
+
+
+
+/* Modern New Decision sidebar */
+.sidebar {
+    width: 264px;
+    padding: 30px 18px;
+    background: linear-gradient(180deg, #111f32 0%, #0c1727 100%);
+    border-right: 1px solid rgba(148, 163, 184, .12);
+    box-shadow: 12px 0 36px rgba(0, 0, 0, .12);
+}
+
+.sidebar-brand {
+    font-size: 23px;
+    letter-spacing: -.8px;
+    margin: 0 0 34px 10px;
+}
+
+.sidebar-label,
+.sidebar a.sidebar-section-link {
+    color: #8293a8;
+    font-size: 10px;
+    letter-spacing: 1.5px;
+    margin-top: 27px;
+    margin-bottom: 12px;
+}
+
+.sidebar a {
+    position: relative;
+    min-height: 44px;
+    padding: 7px 11px;
+    margin: 5px 0;
+    border: 1px solid transparent;
+    border-radius: 12px;
+    color: #b9c7d8;
+    font-weight: 500;
+    transition: background .2s ease, border-color .2s ease, color .2s ease, transform .2s ease;
+}
+
+.sidebar a:hover {
+    background: rgba(45, 212, 191, .08);
+    border-color: rgba(45, 212, 191, .12);
+    color: #5eead4;
+    transform: translateX(2px);
+}
+
+.sidebar a.active {
+    background: linear-gradient(90deg, rgba(45, 212, 191, .17), rgba(45, 212, 191, .06));
+    border-color: rgba(45, 212, 191, .2);
+    color: #5eead4;
+    font-weight: 650;
+}
+
+.sidebar a.active::before {
+    content: "";
+    position: absolute;
+    left: -19px;
+    top: 9px;
+    bottom: 9px;
+    width: 3px;
+    border-radius: 0 4px 4px 0;
+    background: #2dd4bf;
+}
+
+.nav-badge {
+    width: 34px;
+    height: 34px;
+    flex-basis: 34px;
+    border-radius: 10px;
+    background: rgba(148, 163, 184, .07);
+    border-color: rgba(148, 163, 184, .16);
+}
+
+.sidebar a.active .nav-badge {
+    background: rgba(45, 212, 191, .14);
+    border-color: rgba(45, 212, 191, .3);
+}
+
+.theme-toggle {
+    border-radius: 12px;
+    padding: 12px 13px;
+    background: rgba(148, 163, 184, .07);
+    border-color: rgba(148, 163, 184, .16);
+}
+
+/* Matching clean light sidebar */
+html[data-theme="light"] .sidebar {
+    background: #ffffff !important;
+    border-right: 1px solid #e8edf3 !important;
+    box-shadow: 8px 0 28px rgba(15, 23, 42, .035) !important;
+}
+
+html[data-theme="light"] .sidebar-brand {
+    color: #172033 !important;
+}
+
+html[data-theme="light"] .sidebar-label,
+html[data-theme="light"] .sidebar a.sidebar-section-link {
+    color: #94a3b8 !important;
+}
+
+html[data-theme="light"] .sidebar a {
+    color: #475569 !important;
+    border-color: transparent !important;
+}
+
+html[data-theme="light"] .sidebar a:hover {
+    background: #f0fdfa !important;
+    border-color: #ccfbf1 !important;
+    color: #0f766e !important;
+}
+
+html[data-theme="light"] .sidebar a.active {
+    background: #e8f8f5 !important;
+    border-color: #c8eee6 !important;
+    color: #0f766e !important;
+}
+
+html[data-theme="light"] .sidebar a.active::before {
+    background: #0d9488 !important;
+}
+
+html[data-theme="light"] .nav-badge {
+    background: #f8fafc !important;
+    border-color: #e2e8f0 !important;
+    color: #64748b !important;
+}
+
+html[data-theme="light"] .sidebar a.active .nav-badge {
+    background: #d9f5ef !important;
+    border-color: #b7e8dc !important;
+    color: #0f766e !important;
+}
+
+html[data-theme="light"] .theme-toggle {
+    background: #f8fafc !important;
+    border-color: #e2e8f0 !important;
+    color: #334155 !important;
+}
+
+
+/* NEW DECISION Ã¢â‚¬â€ MODERN COMPOSER AND ANALYSIS REDESIGN */
+.topbar {
+    background: linear-gradient(135deg, #11283b, #102033) !important;
+    border: 1px solid rgba(91, 211, 225, .16) !important;
+    border-radius: 18px !important;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, .16) !important;
+    padding: 18px 22px !important;
+}
+
+.welcome-message {
+    color: #a9c1d0 !important;
+}
+
+.profile-username {
+    color: #e4f5fa !important;
+    font-weight: 650 !important;
+}
+
+.decision-composer,
+body > form {
+    background: linear-gradient(145deg, #12283a, #0d1d2d) !important;
+    border: 1px solid rgba(76, 204, 220, .2) !important;
+    border-radius: 22px !important;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, .22) !important;
+}
+
+.decision-composer {
+    padding: 30px !important;
+}
+
+.decision-composer textarea,
+body > form textarea {
+    background: rgba(5, 17, 29, .55) !important;
+    border: 1px solid rgba(148, 180, 198, .2) !important;
+    border-radius: 15px !important;
+    color: #e7f4fa !important;
+    padding: 18px !important;
+    line-height: 1.75 !important;
+    transition: border-color .2s ease, box-shadow .2s ease !important;
+}
+
+.decision-composer textarea:focus,
+body > form textarea:focus {
+    border-color: #36d5e5 !important;
+    box-shadow: 0 0 0 4px rgba(54, 213, 229, .1) !important;
+    outline: none !important;
+}
+
+.decision-composer textarea::placeholder,
+body > form textarea::placeholder {
+    color: #8198a9 !important;
+}
+
+.composer-toolbar {
+    border-top: 1px solid rgba(148, 180, 198, .14) !important;
+    padding-top: 16px !important;
+    margin-top: 16px !important;
+}
+
+.composer-icon-button,
+.composer-preview {
+    border: 1px solid rgba(148, 180, 198, .2) !important;
+    border-radius: 11px !important;
+    background: rgba(148, 180, 198, .07) !important;
+    color: #c4d9e5 !important;
+}
+
+.composer-icon-button:hover {
+    background: rgba(54, 213, 229, .12) !important;
+    border-color: rgba(54, 213, 229, .45) !important;
+    color: #65e8f1 !important;
+}
+
+.composer-send-button {
+    background: linear-gradient(135deg, #42e0e8, #16b9c9) !important;
+    color: #06232d !important;
+    border: 0 !important;
+    border-radius: 12px !important;
+    font-weight: 750 !important;
+    box-shadow: 0 7px 20px rgba(22, 185, 201, .2) !important;
+}
+
+.composer-send-button:hover {
+    box-shadow: 0 10px 26px rgba(22, 185, 201, .3) !important;
+    transform: translateY(-2px) !important;
+}
+
+.report {
+    background: linear-gradient(145deg, #12283a, #0e1d2d) !important;
+    border: 1px solid rgba(76, 204, 220, .19) !important;
+    border-radius: 21px !important;
+    padding: 32px !important;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, .2) !important;
+}
+
+.score-summary {
+    background: linear-gradient(120deg, rgba(25, 65, 79, .65), rgba(13, 34, 49, .85)) !important;
+    border: 1px solid rgba(54, 213, 229, .17) !important;
+    border-left: 4px solid #36d5e5 !important;
+    border-radius: 16px !important;
+    padding: 23px !important;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, .12) !important;
+}
+
+.score-strong { border-left-color: #35d6b0 !important; }
+.score-moderate { border-left-color: #e8bd68 !important; }
+.score-weak { border-left-color: #fb9a58 !important; }
+.score-critical { border-left-color: #f47782 !important; }
+
+.score-summary h3 {
+    color: #63e3ec !important;
+    font-size: 17px !important;
+    letter-spacing: -.2px !important;
+}
+
+.analysis {
+    color: #cbdce7 !important;
+    font-size: 15px !important;
+    line-height: 1.85 !important;
+    letter-spacing: 0 !important;
+}
+
+.analysis h2,
+.analysis h3,
+.analysis h4 {
+    color: #61dce8 !important;
+    font-weight: 750 !important;
+    letter-spacing: -.35px !important;
+}
+
+.analysis h2 {
+    font-size: 23px !important;
+    margin-top: 32px !important;
+}
+
+.analysis h3 {
+    font-size: 19px !important;
+    margin-top: 27px !important;
+}
+
+.analysis strong {
+    color: #f0f8fc !important;
+}
+
+.analysis blockquote {
+    background: rgba(54, 213, 229, .065) !important;
+    border-left: 3px solid #36d5e5 !important;
+    border-radius: 0 12px 12px 0 !important;
+    padding: 15px 18px !important;
+}
+
+.analysis code {
+    background: rgba(54, 213, 229, .1) !important;
+    color: #75e6ed !important;
+}
+
+.analysis li::marker {
+    color: #4bd9e5 !important;
+}
+
+.error {
+    border-radius: 13px !important;
+    padding: 17px 19px !important;
+}
+
+/* Coordinated light theme */
+html[data-theme="light"] .topbar {
+    background: linear-gradient(135deg, #ffffff, #f3f9fc) !important;
+    border-color: #dce9ef !important;
+    box-shadow: 0 10px 28px rgba(15, 40, 60, .06) !important;
+}
+
+html[data-theme="light"] .welcome-message {
+    color: #647789 !important;
+}
+
+html[data-theme="light"] .profile-username {
+    color: #172b3c !important;
+}
+
+html[data-theme="light"] .decision-composer,
+html[data-theme="light"] body > form {
+    background: linear-gradient(145deg, #ffffff, #f7fbfd) !important;
+    border-color: #dce9ef !important;
+    box-shadow: 0 14px 36px rgba(15, 40, 60, .07) !important;
+}
+
+html[data-theme="light"] .decision-composer textarea,
+html[data-theme="light"] body > form textarea {
+    background: #f8fbfd !important;
+    border-color: #d8e5ec !important;
+    color: #172b3c !important;
+}
+
+html[data-theme="light"] .decision-composer textarea::placeholder,
+html[data-theme="light"] body > form textarea::placeholder {
+    color: #8799a8 !important;
+}
+
+html[data-theme="light"] .composer-toolbar {
+    border-top-color: #e3edf2 !important;
+}
+
+html[data-theme="light"] .composer-icon-button,
+html[data-theme="light"] .composer-preview {
+    background: #f3f8fa !important;
+    border-color: #dce8ee !important;
+    color: #42596a !important;
+}
+
+html[data-theme="light"] .report {
+    background: #ffffff !important;
+    border-color: #dce9ef !important;
+    box-shadow: 0 14px 36px rgba(15, 40, 60, .065) !important;
+}
+
+html[data-theme="light"] .score-summary {
+    background: linear-gradient(120deg, #f1fafb, #f8fbfd) !important;
+    border-color: #dce9ef !important;
+    color: #334b5d !important;
+}
+
+html[data-theme="light"] .score-summary h3,
+html[data-theme="light"] .analysis h2,
+html[data-theme="light"] .analysis h3,
+html[data-theme="light"] .analysis h4 {
+    color: #087f91 !important;
+}
+
+html[data-theme="light"] .analysis,
+html[data-theme="light"] .analysis p,
+html[data-theme="light"] .analysis li {
+    color: #405568 !important;
+}
+
+html[data-theme="light"] .analysis strong {
+    color: #172b3c !important;
+}
+
+html[data-theme="light"] .analysis blockquote {
+    background: #eff9fa !important;
+    color: #496174 !important;
+}
+
+html[data-theme="light"] .analysis code {
+    background: #eaf6f8 !important;
+    color: #087f91 !important;
+}
+
+/* Responsive finishing */
+@media (max-width: 700px) {
+    .decision-composer {
+        padding: 18px !important;
+        border-radius: 17px !important;
+    }
+
+    .report {
+        padding: 20px !important;
+        border-radius: 17px !important;
+    }
+
+    .analysis h2 {
+        font-size: 20px !important;
+    }
+
+    .analysis h3 {
+        font-size: 17px !important;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .decision-composer,
+    .composer-icon-button,
+    .composer-send-button {
+        transition: none !important;
+    }
+}
+/* Keep mobile drawer sizing and behaviour unchanged */
+@media (max-width: 760px) {
+    .sidebar {
+        width: min(82vw, 300px) !important;
+        padding: 22px 16px !important;
+    }
+}
+
 </style>
 
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -11025,16 +12220,17 @@ html[data-theme="light"] .dashboard-mobile-avatar-initial {
                 </svg>
                 <span>Light mode</span>
             </button>
-    <a href="/dashboard" class="sidebar-section-link">Main</a>
-    <a href="/dashboard"><span class="nav-badge"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span>Dashboard</a>
-    <a href="/app" class="active"><span class="nav-badge"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>New Decision</a>
-    <a href="/compare"><span class="nav-badge"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>Decision History</a>
-    <a href="/memory"><span class="nav-badge"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M10.8 7.2 6.2 15.8M13.2 7.2l4.6 8.6M7.5 18h9"/></svg></span>AI Decision Memory</a>
-    <a href="/insights"><span class="nav-badge"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span>Insights</a>
+    <a href="/overview" class="{{ 'active' if request.path == '/overview' else '' }}"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12 12 4l9 8"/><path d="M5.5 10.5V20h13v-9.5"/><path d="M9 20v-6h6v6"/></svg></span><span>Overview</span></a>
+<a href="/dashboard" class="sidebar-section-link">Main</a>
+    <a href="/dashboard"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="5" rx="2"/><rect x="13" y="10" width="8" height="11" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/></svg></span>Dashboard</a>
+    <a href="/app" class="active"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3.5h7l5 5V20a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 6 20V5a1.5 1.5 0 0 1 1-1.5Z"/><path d="M14 3.5V9h5M12 12v6m-3-3h6"/></svg></span>New Decision</a>
+    <a href="/compare"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 11a8.5 8.5 0 1 1 2.2 6.2"/><path d="M3 4.5v6h6"/><path d="M12 7v5l3.5 2"/></svg></span>Decision History</a>
+    <a href="/memory"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="2.2"/><circle cx="5" cy="18" r="2.2"/><circle cx="19" cy="18" r="2.2"/><circle cx="12" cy="13" r="2.2"/><path d="M12 7.2v3.6M10.2 14.3l-3.4 2.4m7-2.4 3.4 2.4"/></svg></span>AI Decision Memory</a>
+    <a href="/insights"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 20.5h18"/><rect x="5" y="11" width="3.5" height="7" rx="1"/><rect x="10.3" y="6.5" width="3.5" height="11.5" rx="1"/><rect x="15.6" y="3" width="3.5" height="15" rx="1"/></svg></span>Insights</a>
     <div class="sidebar-label">Account</div>
-    <a href="/profile"><span class="nav-badge"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c.8-4 3.5-6 8-6s7.2 2 8 6"/></svg></span>Profile</a>
-    <a href="/settings"><span class="nav-badge"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></svg></span>Settings</a>
-    <a href="/logout"><span class="nav-badge"><svg viewBox="0 0 24 24"><path d="M10 17l5-5-5-5M15 12H3"/></svg></span>Log out</a>
+    <a href="/profile"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg></span>Profile</a>
+    <a href="/settings"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"/><path d="m19.2 13.7 1.1.9-1.5 2.6-1.4-.5a7.8 7.8 0 0 1-1.8 1l-.3 1.5h-3l-.3-1.5a7.8 7.8 0 0 1-1.8-1l-1.4.5-1.5-2.6 1.1-.9a7.5 7.5 0 0 1 0-2l-1.1-.9 1.5-2.6 1.4.5a7.8 7.8 0 0 1 1.8-1l.3-1.5h3l.3 1.5a7.8 7.8 0 0 1 1.8 1l1.4-.5 1.5 2.6-1.1.9a7.5 7.5 0 0 1 0 2Z"/></svg></span>Settings</a>
+    <a href="/logout"><span class="nav-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3"/><path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6"/></svg></span>Log out</a>
 </nav>
 
 
@@ -11064,15 +12260,10 @@ html[data-theme="light"] .dashboard-mobile-avatar-initial {
                         <div class="profile-dropdown">
                             <div class="dropdown-label">SIGNED IN AS</div>
                             <div class="dropdown-username">{{ session.get("username", "User") }}</div>
-
-
                         </div>
                     </details>
                 </div>
             </header>
-            <p><a href="/dashboard">Decision Dashboard</a></p>
-            <p><a href="/insights">AI Decision Insights</a></p>
-            <p><a href="/memory">AI Decision Memory</a></p>
 
             <p>Make informed decisions with clarity and confidence.</p>
 
@@ -11349,20 +12540,21 @@ html[data-theme="light"] .dashboard-mobile-avatar-initial {
     const themeButtons = document.querySelectorAll('[data-theme-toggle]');
 
     function applyTheme(theme) {
+        if (theme !== 'dark' && theme !== 'light' && theme !== 'purple') theme = 'dark';
         document.documentElement.dataset.theme = theme;
         localStorage.setItem('proofpilot-theme', theme);
 
         themeButtons.forEach(function (button) {
             const label = button.querySelector('span');
-            const lightMode = theme === 'light';
+            const nextLabel = theme === 'dark' ? 'Light mode' : theme === 'light' ? 'Purple mode' : 'Dark mode';
 
             if (label) {
-                label.textContent = lightMode ? 'Dark mode' : 'Light mode';
+                label.textContent = nextLabel;
             }
 
             button.setAttribute(
                 'aria-label',
-                lightMode ? 'Switch to dark mode' : 'Switch to light mode'
+                'Switch to ' + nextLabel.toLowerCase()
             );
         });
     }
@@ -11373,7 +12565,7 @@ html[data-theme="light"] .dashboard-mobile-avatar-initial {
     themeButtons.forEach(function (button) {
         button.addEventListener('click', function () {
             const currentTheme = document.documentElement.dataset.theme || 'dark';
-            applyTheme(currentTheme === 'dark' ? 'light' : 'dark');
+            applyTheme(({dark:'light',light:'purple',purple:'dark'})[currentTheme]);
         });
     });
 
@@ -11392,7 +12584,7 @@ html[data-theme="light"] .dashboard-mobile-avatar-initial {
 })();
 </script>
 
-</body>
+<script src="{{ url_for('static', filename='proofpilot-sidebar.js') }}"></script></body>
         </html>
         """,
         decision=decision,
@@ -12087,6 +13279,7 @@ footer a { color:var(--teal); }
     <h2>Think clearly. Choose confidently.</h2>
     <p>Create your ProofPilot AI account and bring more structure to your decisions.</p>
     <a href="/register" class="button">Create Your Free Account</a>
+
 </div>
 </main>
 
@@ -12111,5 +13304,3 @@ setInterval(() => {
 
 if __name__ == "__main__":
     app.run(debug=True)
-
-
