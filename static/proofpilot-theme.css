@@ -1306,3 +1306,318 @@ html[data-theme="purple"] .quick-link {
 html[data-theme="purple"] .sidebar-backdrop.open {
     background: rgba(5,3,11,.72) !important;
 }
+
+/* Overview: reserve space for the fixed sidebar toggle */
+body:has(.overview-shell) .overview-top > div:first-child {
+    padding-left: 52px;
+}
+
+@media (max-width: 760px) {
+    body:has(.overview-shell) .overview-top > div:first-child {
+        padding-left: 48px;
+    }
+}
+
+/* MOBILE BOTTOM NAVIGATION — five primary destinations */
+@media screen and (max-width: 760px) {
+    body:has(.sidebar) {
+        padding-left: 0 !important;
+        padding-bottom: calc(82px + env(safe-area-inset-bottom)) !important;
+        padding-right: 12px !important;
+    }
+
+    body:has(.sidebar.open) {
+        padding-bottom: 0 !important;
+    }
+
+    #proofpilotSidebar:not(.open),
+    .sidebar:not(.open) {
+        position: fixed !important;
+        top: auto !important;
+        bottom: 0 !important;
+        left: 0 !important;
+        right: 0 !important;
+        width: 100% !important;
+        min-width: 100% !important;
+        max-width: 100% !important;
+        height: auto !important;
+        min-height: 72px !important;
+        max-height: 90px !important;
+        flex-direction: row !important;
+        align-items: stretch !important;
+        justify-content: space-around !important;
+        gap: 0 !important;
+        padding: 7px 4px calc(7px + env(safe-area-inset-bottom)) !important;
+        margin: 0 !important;
+        overflow: hidden !important;
+        border-right: 0 !important;
+        border-top: 1px solid rgba(111, 190, 205, .2) !important;
+        border-radius: 0 !important;
+        background: rgba(7, 22, 36, .97) !important;
+        box-shadow: 0 -8px 30px rgba(0, 0, 0, .22) !important;
+        z-index: 1200 !important;
+    }
+
+    #proofpilotSidebar:not(.open) .sidebar-brand,
+    #proofpilotSidebar:not(.open) .sidebar-label,
+    .sidebar:not(.open) .sidebar-brand,
+    .sidebar:not(.open) .sidebar-label,
+    #proofpilotSidebar:not(.open) .theme-toggle,
+    .sidebar:not(.open) .theme-toggle {
+        display: none !important;
+    }
+
+    /* Keep five primary destinations in the bottom bar */
+    #proofpilotSidebar:not(.open) a[href="/memory"],
+    #proofpilotSidebar:not(.open) a[href="/profile"],
+    #proofpilotSidebar:not(.open) a[href="/settings"],
+    #proofpilotSidebar:not(.open) a[href="/logout"],
+    .sidebar:not(.open) a[href="/memory"],
+    .sidebar:not(.open) a[href="/profile"],
+    .sidebar:not(.open) a[href="/settings"],
+    .sidebar:not(.open) a[href="/logout"] {
+        display: none !important;
+    }
+
+    #proofpilotSidebar:not(.open) a,
+    .sidebar:not(.open) a {
+        display: flex !important;
+        flex: 1 1 20% !important;
+        flex-direction: column !important;
+        align-items: center !important;
+        justify-content: center !important;
+        min-width: 0 !important;
+        min-height: 56px !important;
+        height: auto !important;
+        margin: 0 !important;
+        padding: 4px 1px !important;
+        gap: 4px !important;
+        overflow: visible !important;
+        color: #a9cbd8 !important;
+        font-size: 9px !important;
+        font-weight: 600 !important;
+        line-height: 1.15 !important;
+        text-align: center !important;
+        white-space: normal !important;
+        border: 1px solid transparent !important;
+        border-radius: 10px !important;
+        background: transparent !important;
+    }
+
+    #proofpilotSidebar:not(.open) a > span:not(.nav-badge),
+    .sidebar:not(.open) a > span:not(.nav-badge) {
+        display: block !important;
+        width: 100% !important;
+        max-width: 74px !important;
+        overflow: hidden !important;
+        font-size: 9px !important;
+        line-height: 1.15 !important;
+        color: inherit !important;
+    }
+
+    #proofpilotSidebar:not(.open) .nav-badge,
+    .sidebar:not(.open) .nav-badge {
+        display: inline-flex !important;
+        flex: 0 0 25px !important;
+        align-items: center !important;
+        justify-content: center !important;
+        width: 25px !important;
+        min-width: 25px !important;
+        height: 25px !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        color: #a9cbd8 !important;
+        background: transparent !important;
+        border: 0 !important;
+        border-radius: 8px !important;
+    }
+
+    #proofpilotSidebar:not(.open) .nav-badge svg,
+    .sidebar:not(.open) .nav-badge svg {
+        display: block !important;
+        width: 21px !important;
+        height: 21px !important;
+        stroke: currentColor !important;
+        fill: none !important;
+    }
+
+    #proofpilotSidebar:not(.open) a.active,
+    .sidebar:not(.open) a.active {
+        color: #54f2e4 !important;
+        background: rgba(53, 224, 208, .08) !important;
+        border-color: rgba(53, 224, 208, .15) !important;
+    }
+
+    #proofpilotSidebar:not(.open) a.active .nav-badge,
+    .sidebar:not(.open) a.active .nav-badge {
+        color: #54f2e4 !important;
+        background: rgba(53, 224, 208, .12) !important;
+    }
+
+    /* Keep the hamburger available to open the full navigation drawer */
+    .sidebar-toggle {
+        top: 14px !important;
+        left: 14px !important;
+        z-index: 1300 !important;
+    }
+
+    /* Preserve the existing full-height drawer when opened */
+    #proofpilotSidebar.open,
+    .sidebar.open {
+        top: 0 !important;
+        bottom: 0 !important;
+        left: 0 !important;
+        right: auto !important;
+        width: min(260px, 85vw) !important;
+        min-width: min(260px, 85vw) !important;
+        max-width: 85vw !important;
+        height: 100vh !important;
+        height: 100dvh !important;
+        flex-direction: column !important;
+        align-items: stretch !important;
+        justify-content: flex-start !important;
+        overflow-x: hidden !important;
+        overflow-y: auto !important;
+        border-radius: 0 !important;
+        border-top: 0 !important;
+        z-index: 1200 !important;
+    }
+
+    #proofpilotSidebar.open .theme-toggle,
+    .sidebar.open .theme-toggle {
+        display: flex !important;
+    }
+
+    html[data-theme="light"] #proofpilotSidebar:not(.open),
+    html[data-theme="light"] .sidebar:not(.open) {
+        background: rgba(248, 252, 253, .98) !important;
+        border-top-color: rgba(115, 153, 169, .25) !important;
+    }
+
+    html[data-theme="light"] #proofpilotSidebar:not(.open) a,
+    html[data-theme="light"] .sidebar:not(.open) a {
+        color: #536f80 !important;
+    }
+
+    html[data-theme="light"] #proofpilotSidebar:not(.open) a.active,
+    html[data-theme="light"] .sidebar:not(.open) a.active {
+        color: #087f7b !important;
+    }
+}
+
+/* QUICK ACCESS — consistent icon and label styling */
+.overview-shell .quick-link {
+    display: flex !important;
+    align-items: center !important;
+    gap: 12px !important;
+    min-height: 62px !important;
+    padding: 13px 12px !important;
+    color: #f3f7fb !important;
+    font-size: 12px !important;
+    font-weight: 700 !important;
+    line-height: 1.3 !important;
+    letter-spacing: 0 !important;
+}
+
+.overview-shell .quick-icon {
+    display: inline-grid !important;
+    flex: 0 0 34px !important;
+    place-items: center !important;
+    width: 34px !important;
+    height: 34px !important;
+    border-radius: 10px !important;
+    background: rgba(53, 224, 208, .12) !important;
+    color: #35e0d0 !important;
+    font-size: 19px !important;
+    font-weight: 600 !important;
+    line-height: 1 !important;
+}
+
+.overview-shell .quick-link:hover .quick-icon {
+    background: rgba(53, 224, 208, .2) !important;
+    transform: scale(1.04);
+}
+
+html[data-theme="light"] .overview-shell .quick-link {
+    color: #142b3b !important;
+}
+
+html[data-theme="light"] .overview-shell .quick-icon {
+    color: #087f7b !important;
+    background: rgba(8, 127, 123, .1) !important;
+}
+
+html[data-theme="purple"] .overview-shell .quick-link {
+    color: #f3edf9 !important;
+}
+
+html[data-theme="purple"] .overview-shell .quick-icon {
+    color: #6ea0f0 !important;
+    background: rgba(57, 120, 216, .16) !important;
+}
+
+@media(max-width:760px) {
+    .overview-shell .quick-link {
+        min-height: 58px !important;
+        padding: 10px !important;
+        gap: 9px !important;
+        font-size: 11px !important;
+    }
+
+    .overview-shell .quick-icon {
+        flex-basis: 31px !important;
+        width: 31px !important;
+        height: 31px !important;
+    }
+}
+
+/* DECISION QUALITY CHART — readable axes and gradient area */
+.trend-wrap {
+    height: 190px !important;
+    margin-top: 22px !important;
+    overflow: visible !important;
+}
+
+#overviewTrend {
+    overflow: visible !important;
+}
+
+.trend-axis-label {
+    fill: var(--ov-muted);
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.trend-date-label {
+    fill: var(--ov-muted);
+    font-size: 10px;
+    font-weight: 600;
+}
+
+.trend-area {
+    fill: url(#trendGradient);
+    stroke: none;
+}
+
+.trend-grid {
+    stroke: rgba(145,169,186,.2) !important;
+    stroke-dasharray: 3 5;
+}
+
+.trend-line {
+    stroke-width: 3.2 !important;
+}
+
+.trend-dot {
+    r: 4.5;
+}
+
+@media(max-width:760px) {
+    .trend-wrap {
+        height: 175px !important;
+    }
+
+    .trend-date-label {
+        font-size: 9px;
+    }
+}

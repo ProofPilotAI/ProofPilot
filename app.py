@@ -1,4 +1,4 @@
-﻿
+
 import os
 import db_compat
 sqlite3 = db_compat.sqlite3
@@ -5827,21 +5827,21 @@ def overview():
     insights = []
     if total_decisions:
         if average_score >= 80:
-            insights.append({"icon": "?", "title": "Strong decision quality", "text": "Your average quality score is " + str(average_score) + "/100. Keep reviewing assumptions and outcomes to maintain this standard."})
+            insights.append({"icon": "check-circle", "title": "Strong decision quality", "text": "Your average quality score is " + str(average_score) + "/100. Keep reviewing assumptions and outcomes to maintain this standard."})
         elif scores:
-            insights.append({"icon": "?", "title": "Room to strengthen decisions", "text": "Your average quality score is " + str(average_score) + "/100. Review lower-scoring analyses to identify areas for improvement."})
+            insights.append({"icon": "trend-down", "title": "Room to strengthen decisions", "text": "Your average quality score is " + str(average_score) + "/100. Review lower-scoring analyses to identify areas for improvement."})
         else:
-            insights.append({"icon": "?", "title": "Build your score history", "text": "Your saved decisions do not yet contain a recognised quality score. New scored analyses will build your trend."})
+            insights.append({"icon": "trend-down", "title": "Build your score history", "text": "Your saved decisions do not yet contain a recognised quality score. New scored analyses will build your trend."})
 
         if risk_counts["High"]:
             insights.append({"icon": "!", "title": "Review high-risk decisions", "text": str(risk_counts["High"]) + " saved decision(s) are marked high risk. Revisit their reports and mitigation steps."})
         elif risk_total:
-            insights.append({"icon": "?", "title": "No high-risk flags detected", "text": "None of the decisions with a detected risk level are currently marked high risk."})
+            insights.append({"icon": "shield-check", "title": "No high-risk flags detected", "text": "None of the decisions with a detected risk level are currently marked high risk."})
 
         if total_tasks:
-            insights.append({"icon": "?", "title": "Follow-through progress", "text": str(completed_tasks) + " of " + str(total_tasks) + " tracked tasks are complete (" + str(completion_rate) + "%)."})
+            insights.append({"icon": "check-circle", "title": "Follow-through progress", "text": str(completed_tasks) + " of " + str(total_tasks) + " tracked tasks are complete (" + str(completion_rate) + "%)."})
         else:
-            insights.append({"icon": "?", "title": "Turn decisions into action", "text": "You have no tracked follow-up tasks yet. Add actions to your decision reviews to monitor execution."})
+            insights.append({"icon": "trend-down", "title": "Turn decisions into action", "text": "You have no tracked follow-up tasks yet. Add actions to your decision reviews to monitor execution."})
 
     with open("templates/overview.html", encoding="utf-8-sig") as template_file:
         template = template_file.read()
@@ -12692,16 +12692,39 @@ h1 span { color: var(--teal); }
     position: relative;
     min-height: 430px;
     border-radius: 18px;
+    overflow: hidden;
     background:
-      linear-gradient(135deg,rgba(11,18,32,.15),rgba(11,18,32,.75)),
+      linear-gradient(135deg, rgba(11,18,32,.15), rgba(11,18,32,.75)),
       url("https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?auto=format&fit=crop&w=1200&q=85") center/cover;
+    border: 1px solid rgba(53,224,208,.2);
     box-shadow: 0 20px 65px rgba(0,0,0,.4);
 }
-.preview {
+.hero-photo::before {
+    content: "PROOFPILOT AI  /  DECISION INTELLIGENCE";
+    position: absolute;
+    top: 28px;
+    left: 28px;
+    color: rgba(148,163,184,.65);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 2px;
+}
+.hero-photo::after {
+    content: "";
+    position: absolute;
+    top: 85px;
+    right: 30px;
+    width: 115px;
+    height: 115px;
+    border: 1px solid rgba(53,224,208,.12);
+    border-radius: 50%;
+    box-shadow: 0 0 0 18px rgba(53,224,208,.035), 0 0 0 36px rgba(53,224,208,.025);
+}.preview {
     position: absolute;
     bottom: 25px;
-    left: -35px;
-    width: 83%;
+    left: 20px;
+    width: calc(100% - 40px);
+    box-sizing: border-box;
     padding: 23px;
     border: 1px solid #365064;
     background: rgba(20,34,53,.97);
@@ -12997,7 +13020,16 @@ footer a { color:var(--teal); }
     nav a:not(.button-outline) { display:none; }
     .hero { padding:55px 6%; }
     .hero-photo { min-height:340px; margin-left:15px; }
-    .preview { left:-15px; width:95%; padding:16px; }
+    .preview {
+        left: 12px;
+        width: calc(100% - 24px);
+        bottom: 16px;
+        padding: 14px;
+    }
+    .preview-title { flex-wrap: wrap; }
+    .score { font-size: 32px; }
+    .metric { padding: 10px; }
+    .metric strong { font-size: 14px; }
     .features { grid-template-columns:1fr; }
     section.content { padding:65px 6%; }
     .section-heading h2 { font-size:29px; }
@@ -13096,39 +13128,8 @@ footer a { color:var(--teal); }
             <h3>Risk Assessment</h3>
             <p>Identify potential risks, uncertainties and factors that could affect your outcome.</p>
         </div>
-        <div class="feature">
-            <div class="feature-visual">
-                <svg viewBox="0 0 150 108" role="img" aria-label="Animated decision insights illustration">
-                    <path d="M22 88 H130 M22 18 V88" class="visual-muted"/>
-                    <rect x="36" y="58" width="16" height="30" rx="3" class="visual-fill insight-bar"/>
-                    <rect x="67" y="42" width="16" height="46" rx="3" class="visual-fill insight-bar"/>
-                    <rect x="98" y="27" width="16" height="61" rx="3" class="visual-fill insight-bar"/>
-                    <path d="M34 48 L70 32 L100 20 L123 10" class="visual-line insight-line"/>
-                    <circle cx="123" cy="10" r="4" class="visual-dot"/>
-                </svg>
-            </div>
-            <h3>Decision Insights</h3>
-            <p>Understand decision quality, patterns and opportunities for improvement.</p>
-        </div>
-        <div class="feature">
-            <div class="feature-visual">
-                <svg viewBox="0 0 150 108" role="img" aria-label="Animated decision memory illustration">
-                    <g class="memory-card">
-                        <rect x="28" y="20" width="88" height="62" rx="8" class="visual-muted"/>
-                    </g>
-                    <g class="memory-card">
-                        <rect x="35" y="15" width="88" height="62" rx="8" fill="#142235" stroke="#547087" stroke-width="2"/>
-                    </g>
-                    <g class="memory-card">
-                        <rect x="42" y="10" width="88" height="62" rx="8" class="visual-fill"/>
-                        <path d="M55 27 H108 M55 39 H98 M55 51 H88" class="visual-line"/>
-                    </g>
-                    <circle cx="117" cy="82" r="6" class="visual-dot analysis-pulse"/>
-                </svg>
-            </div>
-            <h3>Decision Memory</h3>
-            <p>Organise previous decisions and use relevant experience to inform future choices.</p>
-        </div>
+
+
     </div>
 </section>
 

@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
@@ -179,7 +179,29 @@ html[data-theme="light"] .insight-item,html[data-theme="light"] .recent-item{bor
 <div class="ov-panel-head"><div><h3>Smart insights</h3><p>Observations based on your saved data</p></div><span class="ov-pill">AI SIGNALS</span></div>
 <div class="insight-list">
 {% for insight in insights %}
-<div class="insight-item"><div class="insight-mark">{{ insight.icon }}</div><div><strong>{{ insight.title }}</strong><p>{{ insight.text }}</p></div></div>
+<div class="insight-item">
+    <div class="insight-mark">
+        {% if insight.icon == 'trend-down' %}
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 7l6 6 4-4 8 8"/>
+            <path d="M15 17h6v-6"/>
+        </svg>
+        {% elif insight.icon == 'shield-check' %}
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3l8 3v5c0 5-3.4 8.5-8 10-4.6-1.5-8-5-8-10V6l8-3z"/>
+            <path d="m8.5 12 2.3 2.3 4.8-4.8"/>
+        </svg>
+        {% elif insight.icon == 'check-circle' %}
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"/>
+            <path d="m8 12 2.5 2.5L16 9"/>
+        </svg>
+        {% else %}
+        {{ insight.icon }}
+        {% endif %}
+    </div>
+    <div><strong>{{ insight.title }}</strong><p>{{ insight.text }}</p></div>
+</div>
 {% else %}
 <div class="ov-empty">Your personalised insights will appear as you save decisions and track follow-up tasks.</div>
 {% endfor %}
@@ -226,7 +248,68 @@ html[data-theme="light"] .insight-item,html[data-theme="light"] .recent-item{bor
  animateRing('scoreRing',{{ average_score|tojson }});animateRing('taskRing',{{ completion_rate|tojson }});
  const points={{ trend_points|tojson }};
  const svg=document.getElementById('overviewTrend'),line=document.getElementById('trendLine');
- if(points&&points.length){const values=points.map(p=>Number(p.score));const min=Math.min(0,...values),max=Math.max(100,...values);const coords=values.map((v,i)=>({x:values.length===1?300:20+i*(560/(values.length-1)),y:135-((v-min)/(max-min||1))*110}));line.setAttribute('points',coords.map(p=>p.x+','+p.y).join(' '));coords.forEach(function(p){const dot=document.createElementNS('http://www.w3.org/2000/svg','circle');dot.setAttribute('cx',p.x);dot.setAttribute('cy',p.y);dot.setAttribute('r','4');dot.setAttribute('class','trend-dot');svg.appendChild(dot)})}else{document.getElementById('trendWrap').innerHTML='<div class="trend-empty">Your score trend will appear after you save scored decision analyses.</div>'}
+ if(points&&points.length){
+   const ns='http://www.w3.org/2000/svg';
+   const values=points.map(p=>Number(p.score));
+   const coords=values.map((v,i)=>({
+     x:values.length===1?319:55+i*(535/(values.length-1)),
+     y:125-(Math.max(0,Math.min(100,v))/100)*105
+   }));
+
+   const make=(tag,attrs,parent=svg)=>{
+     const el=document.createElementNS(ns,tag);
+     Object.entries(attrs).forEach(([k,v])=>el.setAttribute(k,v));
+     parent.appendChild(el);
+     return el;
+   };
+
+   const defs=make('defs',{});
+   const gradient=make('linearGradient',{id:'trendGradient',x1:'0',y1:'0',x2:'0',y2:'1'},defs);
+   make('stop',{offset:'0%','stop-color':'#35e0d0','stop-opacity':'.35'},gradient);
+   make('stop',{offset:'100%','stop-color':'#35e0d0','stop-opacity':'0.02'},gradient);
+
+   const grid=svg.querySelectorAll('.trend-grid');
+   [20,72.5,125].forEach((y,i)=>{
+     if(grid[i]){
+       grid[i].setAttribute('x1','48');
+       grid[i].setAttribute('x2','590');
+       grid[i].setAttribute('y1',y);
+       grid[i].setAttribute('y2',y);
+     }
+     make('text',{x:'40',y:y+4,'text-anchor':'end',class:'trend-axis-label'},svg)
+       .textContent=[100,50,0][i];
+   });
+
+   const area=make('polygon',{
+     points:`48,125 ${coords.map(p=>p.x+','+p.y).join(' ')} 590,125`,
+     class:'trend-area'
+   });
+   svg.insertBefore(area,line);
+   line.setAttribute('points',coords.map(p=>p.x+','+p.y).join(' '));
+   line.setAttribute('stroke-dasharray','1000');
+   line.setAttribute('stroke-dashoffset','1000');
+
+   coords.forEach(p=>make('circle',{
+     cx:p.x,cy:p.y,r:4.5,class:'trend-dot'
+   }));
+
+   const labelIndexes=[...new Set([
+     0,
+     Math.round((points.length-1)/3),
+     Math.round(2*(points.length-1)/3),
+     points.length-1
+   ])];
+
+   labelIndexes.forEach(i=>{
+     const date=new Date(points[i].date+'T00:00:00');
+     const label=Number.isNaN(date.getTime())?'':date.toLocaleDateString(undefined,{month:'short',day:'numeric'});
+     make('text',{
+       x:coords[i].x,y:153,'text-anchor':'middle',class:'trend-date-label'
+     }).textContent=label;
+   });
+ }else{
+   document.getElementById('trendWrap').innerHTML='<div class="trend-empty">Your score trend will appear after you save scored decision analyses.</div>';
+ } if(points&&points.length){const values=points.map(p=>Number(p.score));const min=Math.min(0,...values),max=Math.max(100,...values);const coords=values.map((v,i)=>({x:values.length===1?300:20+i*(560/(values.length-1)),y:135-((v-min)/(max-min||1))*110}));line.setAttribute('points',coords.map(p=>p.x+','+p.y).join(' '));coords.forEach(function(p){const dot=document.createElementNS('http://www.w3.org/2000/svg','circle');dot.setAttribute('cx',p.x);dot.setAttribute('cy',p.y);dot.setAttribute('r','4');dot.setAttribute('class','trend-dot');svg.appendChild(dot)})}else{document.getElementById('trendWrap').innerHTML='<div class="trend-empty">Your score trend will appear after you save scored decision analyses.</div>'}
 })();
 </script>
 </body>
